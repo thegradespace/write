@@ -50,9 +50,10 @@ PACKAGING = [
     ("ArtCraft Launcher", "Gradespace Suite"),
     ("WordCraft Nightly", "Gradespace Write Nightly"),
 ]
-# Registry keys and file-type ids must be one word.
+# File-type ids must be one word. The registry key is the product's name as written, spaces and
+# all: upstream's installer check looks for "Software\<name>".
 PACKAGING_RE = [
-    (re.compile(r"(Software\\+)WordCraft\b"), r"\1GradespaceWrite"),
+    (re.compile(r"(Software\\+)GradespaceWrite\b"), r"\1Gradespace Write"),
     (re.compile(r"\bWordCraft\.(?=[A-Z])"), "GradespaceWrite."),
     (re.compile(r"\bWordCraft\b"), "Gradespace Write"),
     (re.compile(r"\bArtCraft\b"), "Gradespace"),

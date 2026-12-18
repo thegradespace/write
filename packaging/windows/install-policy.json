@@ -26,23 +26,23 @@
       "-1",
       "Software\\RegisteredApplications",
       "Gradespace Write",
-      "Software\\GradespaceWrite\\Capabilities"
+      "Software\\Gradespace Write\\Capabilities"
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities",
+      "Software\\Gradespace Write\\Capabilities",
       "ApplicationName",
       "Gradespace Write"
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities",
+      "Software\\Gradespace Write\\Capabilities",
       "ApplicationDescription",
       "Write and design documents; open and save Word files."
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities",
+      "Software\\Gradespace Write\\Capabilities",
       "ApplicationIcon",
       "\"[#WordcraftExe]\",0"
     ],
@@ -78,7 +78,7 @@
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
+      "Software\\Gradespace Write\\Capabilities\\FileAssociations",
       ".docx",
       "GradespaceWrite.Document"
     ],
@@ -102,7 +102,7 @@
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
+      "Software\\Gradespace Write\\Capabilities\\FileAssociations",
       ".docm",
       "GradespaceWrite.DocumentMacroEnabled"
     ],
@@ -126,7 +126,7 @@
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
+      "Software\\Gradespace Write\\Capabilities\\FileAssociations",
       ".dotx",
       "GradespaceWrite.Template"
     ],
@@ -150,7 +150,7 @@
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
+      "Software\\Gradespace Write\\Capabilities\\FileAssociations",
       ".dotm",
       "GradespaceWrite.TemplateMacroEnabled"
     ],
@@ -174,7 +174,7 @@
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
+      "Software\\Gradespace Write\\Capabilities\\FileAssociations",
       ".doc",
       "GradespaceWrite.LegacyDocument"
     ],
@@ -198,7 +198,7 @@
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
+      "Software\\Gradespace Write\\Capabilities\\FileAssociations",
       ".dot",
       "GradespaceWrite.LegacyTemplate"
     ],
@@ -222,7 +222,7 @@
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
+      "Software\\Gradespace Write\\Capabilities\\FileAssociations",
       ".rtf",
       "GradespaceWrite.RichText"
     ],
@@ -246,7 +246,7 @@
     ],
     [
       "-1",
-      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
+      "Software\\Gradespace Write\\Capabilities\\FileAssociations",
       ".odt",
       "GradespaceWrite.OpenDocumentText"
     ],
