@@ -37,11 +37,14 @@ pub const ACCENT_LIGHT: [u8; 3] = [0x24, 0x1A, 0xD0];
 /// Gradespace lilac, the accent on dark panels.
 pub const ACCENT_DARK: [u8; 3] = [0x9D, 0x97, 0xFF];
 
-/// The interface's accent in each mode. The theme derives every accent colour from these two and
-/// fits text on them for contrast, so nothing else needs naming.
-pub fn accents() -> craft::theme::AccentSeeds {
-    let seed = |[r, g, b]: [u8; 3]| craft::theme::Rgba::rgb(r, g, b);
-    craft::theme::AccentSeeds { light: seed(ACCENT_LIGHT), dark: seed(ACCENT_DARK) }
+/// The Gradespace look: every surface, line, text and accent colour in light and dark, and the
+/// corner shapes. One file, so the brand is changed in one place; `craft-theme check` validates it.
+pub fn theme() -> std::sync::Arc<craft::theme::ThemeDef> {
+    static THEME: std::sync::LazyLock<std::sync::Arc<craft::theme::ThemeDef>> = std::sync::LazyLock::new(|| {
+        let file = craft::theme::format::parse(include_bytes!("gradespace-theme.json")).expect("the Gradespace theme file is valid");
+        std::sync::Arc::new(file.theme)
+    });
+    std::sync::Arc::clone(&THEME)
 }
 
 /// Whether the interface offers a community chat. Upstream's buttons open upstream's Discord, where

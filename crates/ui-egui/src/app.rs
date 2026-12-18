@@ -225,7 +225,7 @@ impl WordApp {
             .scale(self.ui.interface_size.scale(self.native_scale, self.auto_scale_limit))
             .direction(direction)
             .mode(self.ui.theme.mode())
-            .accents(Some(crate::brand::accents()))
+            .library_theme(crate::brand::theme())
             .wheel_speed(WheelSpeed::new(line, point))
             .alt_code_pages(AltCodePages::new(ansi, oem))
             .set(ComponentSet::Productivity);
