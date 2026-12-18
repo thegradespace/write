@@ -12,7 +12,7 @@ mod model;
 mod specimen;
 mod store;
 
-pub use font::{FontError, build_font, family_name, file_name};
+pub use font::{FontError, MAX_NAME_CHARS, build_font, family_name, file_name};
 pub use model::{CharGroup, Handwriting, Point, Sample, Stroke, Weight, charset, pad};
 pub use specimen::sample_handwriting;
 pub use store::{Library, LibraryError, MAX_HANDWRITINGS};

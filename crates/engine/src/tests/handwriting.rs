@@ -30,6 +30,18 @@ fn names_are_used_once(s: &mut Session) {
     let taken = s.run("handwriting.save", &json!({"handwriting": {"name": "JetBrains Mono"}})).unwrap_err();
     assert!(taken.to_string().contains("already a font"), "{taken}");
     assert!(s.run("handwriting.save", &json!({"handwriting": {"name": "   "}})).is_err());
+    // Its Thin and Marker fonts are names too: another handwriting may not take one, and so could never remove it.
+    let thin = s.run("handwriting.save", &json!({"handwriting": {"name": "Sample Hand Thin"}})).unwrap_err();
+    assert!(thin.to_string().contains("already a font called Sample Hand Thin"), "{thin}");
+    // Only 24 characters reach the font's name, so a longer one is refused rather than cut.
+    let long = s.run("handwriting.save", &json!({"handwriting": {"name": "A handwriting with a very long name"}})).unwrap_err();
+    assert!(long.to_string().contains("24 characters"), "{long}");
+    // Renaming to a font that exists is refused, and the handwriting keeps its name and fonts.
+    let mut renamed = s.run("handwriting.get", &json!({"id": "sample-hand"})).unwrap()["handwriting"].clone();
+    renamed["name"] = json!("JetBrains Mono");
+    assert!(s.run("handwriting.save", &json!({"handwriting": renamed})).is_err());
+    assert!(families(s).iter().any(|f| f == "Sample Hand Marker"), "its fonts are untouched");
+    assert_eq!(s.run("handwriting.get", &json!({"id": "sample-hand"})).unwrap()["handwriting"]["name"], "Sample Hand");
     assert!(s.run("handwriting.save", &json!({})).is_err());
 }
 
@@ -64,6 +76,7 @@ fn a_saved_handwriting_becomes_fonts_and_at_most_five_are_kept() {
     let mut s = Session::new(wordcraft_doc::Document::new());
     let list = s.run("handwriting.list", &json!({})).unwrap();
     assert_eq!(list["max"], 5);
+    assert_eq!(list["damaged"], json!([]));
     assert!(names(&list).is_empty(), "{list}");
     let missing = end_x(&mut s, "Sample Hand", TEXT);
 

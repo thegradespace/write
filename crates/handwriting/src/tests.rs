@@ -321,6 +321,11 @@ fn a_damaged_file_is_reported_not_dropped() {
     lib.save(&hand()).expect("saves");
     std::fs::write(lib.dir().join("broken.json"), "{ not json").expect("writes");
     assert!(matches!(lib.list(), Err(LibraryError::Corrupt(..))));
+    // The readable ones are still offered, with the damaged file named and left in place.
+    let (good, damaged) = lib.list_readable().expect("lists");
+    assert_eq!(good, vec![hand()]);
+    assert!(damaged.len() == 1 && damaged[0].contains("broken.json"), "{damaged:?}");
+    assert!(lib.dir().join("broken.json").exists());
     assert_eq!(lib.load("my-hand").expect("the good one still loads"), hand());
     let _ = std::fs::remove_dir_all(lib.dir());
 }

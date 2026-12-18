@@ -65,10 +65,16 @@ struct Item {
     families: Vec<String>,
 }
 
-fn items(app: &mut WordApp) -> Vec<Item> {
-    let listed = app.session.run("handwriting.list", &json!({})).unwrap_or(Value::Null);
+/// The handwritings, and what stands in the way of showing all of them: the reason the list could
+/// not be read, or the stored files that are damaged.
+fn items(app: &mut WordApp) -> (Vec<Item>, Vec<String>) {
+    let listed = match app.session.run("handwriting.list", &json!({})) {
+        Ok(listed) => listed,
+        Err(e) => return (Vec::new(), vec![e.to_string()]),
+    };
+    let trouble = listed["damaged"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-    listed["handwritings"]
+    let items = listed["handwritings"]
         .as_array()
         .into_iter()
         .flatten()
@@ -79,7 +85,8 @@ fn items(app: &mut WordApp) -> Vec<Item> {
             of: v["of"].as_u64().unwrap_or(0),
             families: v["families"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
         })
-        .collect()
+        .collect();
+    (items, trouble)
 }
 
 /// The list of handwritings.
@@ -88,6 +95,9 @@ fn items(app: &mut WordApp) -> Vec<Item> {
 pub(crate) struct HandwritingsForm {
     #[serde(skip)]
     items: Vec<Item>,
+    /// Why some handwritings are not shown (see [`items`]).
+    #[serde(skip)]
+    trouble: Vec<String>,
     /// The handwriting whose Remove was pressed once: a second press removes it.
     #[serde(skip)]
     removing: Option<String>,
@@ -147,7 +157,7 @@ impl WordForm for HandwritingsForm {
 
     fn prepare_mut(&mut self, app: &mut WordApp) {
         if self.refresh_in == 0 {
-            self.items = items(app);
+            (self.items, self.trouble) = items(app);
             self.refresh_in = REFRESH_EVERY;
         } else {
             self.refresh_in -= 1;
@@ -157,8 +167,14 @@ impl WordForm for HandwritingsForm {
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, asks: &mut Vec<Asks>) -> bool {
         ui.set_min_width(560.0);
         Text::new(label(tl!("Write each character once, and type in your own handwriting: Thin, Regular, Bold and Marker."))).show(ui);
-        if self.items.is_empty() {
+        if self.items.is_empty() && self.trouble.is_empty() {
             Text::new(label(tl!("You have no handwriting yet."))).shade(Shade::Muted).show(ui);
+        }
+        if !self.trouble.is_empty() {
+            Text::new(label(tl!("Some handwriting could not be read. Nothing was deleted; the files are left as they are:"))).show(ui);
+            for line in &self.trouble {
+                Text::new(label(line.clone())).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+            }
         }
         for item in self.items.clone() {
             self.row(ui, &item, asks);
@@ -282,7 +298,7 @@ impl SetupForm {
                 serde_json::from_value(got.get("handwriting")?.clone()).ok()?
             }
             None => {
-                let taken: Vec<String> = items(app).into_iter().map(|i| i.name).collect();
+                let taken: Vec<String> = items(app).0.into_iter().map(|i| i.name).collect();
                 let base = tl!("My Handwriting");
                 let name = std::iter::once(base.to_string())
                     .chain((2..).map(|n| format!("{base} {n}")))

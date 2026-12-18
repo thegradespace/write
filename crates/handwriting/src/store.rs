@@ -89,6 +89,20 @@ impl Library {
         self.ids()?.iter().map(|id| self.load(id)).collect()
     }
 
+    /// Every handwriting that can be read, and a line for each file that cannot, so one damaged
+    /// file does not hide the others. A damaged file is left as it is.
+    pub fn list_readable(&self) -> Result<(Vec<Handwriting>, Vec<String>), LibraryError> {
+        let (mut good, mut damaged) = (Vec::new(), Vec::new());
+        for id in self.ids()? {
+            match self.load(&id) {
+                Ok(hw) => good.push(hw),
+                Err(LibraryError::Corrupt(path, why)) => damaged.push(format!("{}: {why}", path.display())),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok((good, damaged))
+    }
+
     pub fn load(&self, id: &str) -> Result<Handwriting, LibraryError> {
         if !valid_id(id) {
             return Err(LibraryError::BadId(id.to_string()));

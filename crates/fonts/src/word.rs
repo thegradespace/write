@@ -1254,7 +1254,7 @@ mod tests {
         let (exact_alternative, substituted, core) = choose("Arial;Source Sans 3");
         assert!(!substituted);
         assert_eq!(core, None);
-        let (non_metric, substituted, core) = choose("Arial;Gradespace Write Nonexistent");
+        let (non_metric, substituted, core) = choose("Arial;WordCraft Nonexistent");
         assert!(substituted && !metric_compatible("Arial", &non_metric));
         assert_eq!(core, Some("Arial"));
         assert_eq!(non_metric, exact_alternative, "the same face is an exact alternative or a substitute");

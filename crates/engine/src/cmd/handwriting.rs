@@ -13,7 +13,8 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 use wordcraft_fonts::FontDb;
 use wordcraft_handwriting::{
-    FontError, Handwriting, Library, LibraryError, MAX_HANDWRITINGS, Weight, build_font, charset, family_name, file_name, sample_handwriting,
+    FontError, Handwriting, Library, LibraryError, MAX_HANDWRITINGS, MAX_NAME_CHARS, Weight, build_font, charset, family_name, file_name,
+    sample_handwriting,
 };
 
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -22,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("handwriting.open", "Handwriting…", "Home › Font", open).pure(),
         CommandSpec::new("handwriting.list", "My Handwritings", "Home › Font", list)
-            .params(r#"{} → {"handwritings": [{"id": string, "name": string, "written": number, "of": number, "families": [string]}], "max": number, "folder": string | null}"#)
+            .params(r#"{} → {"handwritings": [{"id": string, "name": string, "written": number, "of": number, "families": [string]}], "max": number, "folder": string | null, "damaged": [string]}"#)
             .pure(),
         CommandSpec::new("handwriting.get", "Handwriting Strokes", "Home › Font", get)
             .params(r#"{"id": string} → {"handwriting": {"id", "name", "glyphs": {char: {"strokes": [{"points": [{"x", "y"}]}]}}}} — pen positions are fractions of a square pad, y down; the top line is at 0.22, the middle line 0.42, the baseline 0.71"#)
@@ -61,9 +62,14 @@ fn check_stores() -> Result<(), CmdError> {
 
 fn all() -> Result<Vec<Handwriting>, CmdError> {
     match folder() {
-        Some(dir) => Library::new(dir).list().map_err(failed),
+        Some(dir) => Library::new(dir).list_readable().map(|(good, _)| good).map_err(failed),
         None => Ok(session().clone()),
     }
+}
+
+/// The stored files that could not be read, a line each. They are left alone and count towards the limit.
+fn damaged() -> Vec<String> {
+    folder().and_then(|dir| Library::new(dir).list_readable().ok()).map(|(_, damaged)| damaged).unwrap_or_default()
 }
 
 fn find(id: &str) -> Result<Option<Handwriting>, CmdError> {
@@ -114,20 +120,31 @@ fn remove_fonts(hw: &Handwriting) {
     }
 }
 
-/// Builds and installs the four fonts; `Ok(false)` when nothing is written yet, so there is no font to build.
-fn install_fonts(hw: &Handwriting) -> Result<bool, CmdError> {
+/// The four font files of `hw`, named; none when nothing is written yet, so there is no font to build.
+fn build_fonts(hw: &Handwriting) -> Result<Vec<(String, Vec<u8>)>, CmdError> {
     let mut built = Vec::new();
     for weight in Weight::ALL {
         match build_font(hw, weight) {
             Ok(bytes) => built.push((file_name(hw, weight), bytes)),
-            Err(FontError::Empty) => return Ok(false),
+            Err(FontError::Empty) => return Ok(Vec::new()),
             Err(e) => return Err(failed(e)),
         }
     }
-    for (file, bytes) in built {
-        FontDb::global().install_font(&file, &bytes).map_err(failed)?;
+    Ok(built)
+}
+
+fn install_fonts(fonts: &[(String, Vec<u8>)]) -> Result<(), CmdError> {
+    for (file, bytes) in fonts {
+        FontDb::global().install_font(file, bytes).map_err(failed)?;
     }
-    Ok(true)
+    Ok(())
+}
+
+/// The first of `hw`'s font families that a font other than `own` already has: a handwriting only
+/// ever replaces and removes fonts under names that were free when it took them.
+fn family_taken(hw: &Handwriting, own: &[String]) -> Option<String> {
+    let taken = FontDb::global().families();
+    families(hw).into_iter().find(|f| !own.iter().any(|o| o.eq_ignore_ascii_case(f)) && taken.iter().any(|t| t.eq_ignore_ascii_case(f)))
 }
 
 /// A file-safe identifier from the name, different from the ones taken: "My Hand" gives `my-hand`, then `my-hand-2`.
@@ -165,6 +182,7 @@ fn list(_: &mut Session, _: &Value) -> CmdResult {
     Ok(json!({
         "handwritings": all()?.iter().map(summary).collect::<Vec<_>>(),
         "max": MAX_HANDWRITINGS,
+        "damaged": damaged(),
         "folder": folder().map(|p| p.to_string_lossy().to_string()),
     }))
 }
@@ -179,14 +197,40 @@ fn get(_: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"handwriting": hw}))
 }
 
+/// The name tidied and checked: one to 24 characters, since that much of it becomes the font family.
+fn checked_name(name: &str) -> Result<String, CmdError> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        return Err(CmdError::Params("the handwriting needs a name".into()));
+    }
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(CmdError::Params(format!("keep the handwriting's name to {MAX_NAME_CHARS} characters")));
+    }
+    Ok(name)
+}
+
+/// Puts things back after `hw`'s fonts could not be installed: its part-installed fonts go, and
+/// the handwriting it replaced (if any) returns with its fonts.
+fn undo_store(hw: &Handwriting, before: Option<&Handwriting>) {
+    remove_fonts(hw);
+    match before {
+        Some(before) => {
+            let _ = keep(before);
+            if let Ok(fonts) = build_fonts(before) {
+                let _ = install_fonts(&fonts);
+            }
+        }
+        None => {
+            let _ = forget(&hw.id);
+        }
+    }
+}
+
 /// Keeps `hw` and puts its fonts in place of the ones it had before (under its old name, if it was renamed).
 fn store(s: &mut Session, mut hw: Handwriting) -> CmdResult {
     check_stores()?;
     let kept = all()?;
-    hw.name = hw.name.split_whitespace().collect::<Vec<_>>().join(" ");
-    if hw.name.is_empty() {
-        return Err(CmdError::Params("the handwriting needs a name".into()));
-    }
+    hw.name = checked_name(&hw.name)?;
     if hw.id.trim().is_empty() {
         hw.id = new_id(&hw.name, &kept);
     }
@@ -195,17 +239,23 @@ fn store(s: &mut Session, mut hw: Handwriting) -> CmdResult {
     if kept.iter().any(|h| h.id != hw.id && h.name.eq_ignore_ascii_case(&hw.name)) {
         return Err(CmdError::Failed(format!("You already have a handwriting called {}. Give this one another name.", hw.name)));
     }
-    if before.is_none() && FontDb::global().families().iter().any(|f| f.eq_ignore_ascii_case(&hw.name)) {
-        return Err(CmdError::Failed(format!("There is already a font called {}. Give your handwriting another name.", hw.name)));
+    let own = before.map(families).unwrap_or_default();
+    if let Some(family) = family_taken(&hw, &own) {
+        return Err(CmdError::Failed(format!("There is already a font called {family}. Give your handwriting another name.")));
     }
+    // Built before anything changes: strokes that cannot become fonts leave everything as it was.
+    let fonts = build_fonts(&hw)?;
     keep(&hw)?;
     if let Some(before) = before {
         remove_fonts(before);
     }
-    let has_fonts = install_fonts(&hw)?;
+    if let Err(e) = install_fonts(&fonts) {
+        undo_store(&hw, before);
+        return Err(e);
+    }
     // Text already set in the handwriting takes the new shapes.
     s.relayout();
-    s.status = if has_fonts { format!("Saved {}: choose it in the font list", hw.name) } else { format!("Saved {}", hw.name) };
+    s.status = if fonts.is_empty() { format!("Saved {}", hw.name) } else { format!("Saved {}: choose it in the font list", hw.name) };
     Ok(summary(&hw))
 }
 

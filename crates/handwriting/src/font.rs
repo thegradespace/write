@@ -46,7 +46,7 @@ const TOLERANCE: f64 = 0.4;
 /// same bytes.
 const FONT_DATE: i64 = 3_850_070_400;
 /// The longest handwriting name carried into the font's family name.
-const MAX_NAME_CHARS: usize = 24;
+pub const MAX_NAME_CHARS: usize = 24;
 
 #[derive(Debug)]
 pub enum FontError {
