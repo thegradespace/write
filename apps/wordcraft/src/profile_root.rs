@@ -17,7 +17,7 @@ pub const APP_ID: &str = "wordcraft";
 pub const DISPLAY_NAME: &str = "Gradespace Write";
 pub const STABLE_PACKAGE_ID: &str = "ai.storyteller.wordcraft";
 pub const NIGHTLY_PACKAGE_ID: &str = "ai.storyteller.wordcraft.nightly";
-pub const STABLE_DIR_NAMES: &[&str] = &["wordcraft", "Gradespace Write", "craft-fonts", "Craft Fonts"];
+pub const STABLE_DIR_NAMES: &[&str] = &["wordcraft", "gradespace-write", "Gradespace Write", "craft-fonts", "Craft Fonts"];
 pub const FORBIDDEN_ENV_VARS: &[&str] = &["WORDCRAFT_PROFILE_DIR"];
 pub const FOLDER_ONLY_ENTRIES: &[&str] = &["recovery", "logs", "fonts", "Templates", "FontStore"];
 

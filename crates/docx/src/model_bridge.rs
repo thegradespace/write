@@ -415,6 +415,9 @@ fn missing_pictures_to_shared(source: &wordcraft_doc::MissingPictures) -> Result
 
 /// Converts a WordCraft document to the shared model for serialization.
 pub fn to_shared_model(source: &wordcraft_doc::Document) -> Result<craft_wordmodel::Document, DocxError> {
+    // Gradespace Write: every Word file is written from this model, so this is where the file's
+    // `<Application>` gets our name instead of the shared writer's default. Only the first call counts.
+    craft_docx::set_application_name("Gradespace Write");
     let mut document = craft_wordmodel::Document::new();
     document.body = blocks_to_shared(&source.body)?;
     document.last_section = convert_ref(&source.last_section)?;

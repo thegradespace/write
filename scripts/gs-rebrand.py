@@ -11,6 +11,7 @@ upstream's names. Only string literals are touched. Left alone on purpose:
 - translation keys, the literal inside tl!(...) and friends: the English text is the key the
   translations are looked up by, so it must stay as upstream wrote it. Those strings are renamed
   when they are shown instead (crates/ui-egui/src/brand.rs, called from i18n);
+- sample text in the tests of crates that show nothing to people (SKIP_CRATES below);
 - names joined to other letters, such as the document property "WordCraftNormalParts", which is
   part of the file format;
 - a line marked `brand-ok:` with its reason, and the statement of origin and copyright notices,
@@ -33,6 +34,9 @@ TOKEN = re.compile(r"""//[^\n]*|/\*.*?\*/|'(?:[^'\\\n]|\\.)'|r(#*)"(?:.*?)"\1|"(
 I18N_CALL = re.compile(r"(?:\btl!|\btlf!|\bi18n::t|\bi18n::tc|\bi18n::tn|\bi18n::has|\bt|\btr|\btc|\btn)\s*\(\s*(?:[A-Za-z_:.()]+\s*,\s*)?(?:\"(?:[^\"\\\n]|\\.)*\"\s*,\s*)?$")
 KEEP = ("based on WordCraft by the ArtCraft team", "Copyright (c)")
 SKIP_FILES = {"crates/ui-egui/src/brand.rs"}
+# Crates that show nothing to people under the product's name: where they say it, it is sample
+# text in a test (a sentence to lay out, a made-up font name), and it stays as upstream wrote it.
+SKIP_CRATES = ("crates/docx/tests/", "crates/layout/", "crates/render/", "crates/formats/", "crates/fonts/", "crates/doc/", "crates/validate/")
 
 
 def process(path, check):
@@ -70,7 +74,7 @@ def main():
     for top in ("crates", "apps"):
         for path in sorted((ROOT / top).rglob("*.rs")):
             rel = path.relative_to(ROOT).as_posix()
-            if rel in SKIP_FILES or "/target/" in rel:
+            if rel in SKIP_FILES or "/target/" in rel or rel.startswith(SKIP_CRATES):
                 continue
             for number, lit in process(path, check):
                 total += 1

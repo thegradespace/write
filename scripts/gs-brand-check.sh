@@ -47,9 +47,26 @@ if grep -q 'Application Support/Gradespace Write' crates/control-key/src/lib.rs;
 # 7. The origin is stated, as upstream's terms ask.
 if grep -rq 'based on WordCraft by the ArtCraft team' crates/ui-egui/src/brand.rs 2>/dev/null; then ok "origin is stated (based on WordCraft by the ArtCraft team)"; else bad "the statement of origin is missing"; fi
 
-# 8. What the running interface shows.
+# 8. The other places people meet the name before the app opens.
+if grep -q '^# Gradespace Write' README.md && ! grep -qE 'artcraft-logo|getartcraft\.com|discord\.gg' README.md; then ok "README presents Gradespace Write"; else bad "README.md still presents upstream's product"; fi
+if grep -q '<title>Gradespace Write</title>' apps/wordcraft-web/index.html; then ok "browser page is titled Gradespace Write"; else bad "apps/wordcraft-web/index.html is still titled for upstream"; fi
+if grep -q 'Contents/MacOS/Gradespace Write"' packaging/macos/package.sh && ! grep -q 'WordCraft\.app' packaging/macos/package.sh; then
+  ok "signed Mac packaging uses the bundle's names"; else bad "packaging/macos/package.sh does not match Info.plist.in (the app it builds would not start)"; fi
+# The shared library gives agents no default folder for a name that is not one plain word.
+if grep -qE 'AGENT_APP_NAME: &str = "[A-Za-z0-9_-]+";' crates/ui-egui/src/agents.rs && grep -qE 'AGENT_FOLDER_NAME: &str = "[A-Za-z0-9_-]+";' crates/mcp/src/live.rs; then
+  ok "agent folder name is one plain word"; else bad "the agent folder name has a space or symbol: agents get no default folder"; fi
+
+# 9. Known and not yet done. These do not fail the check, because nothing is built from them
+#    yet; each must be done before a build for that system is given to anyone.
+todo() { echo "todo  $*"; }
+grep -q 'WordCraft' packaging/windows/wordcraft.wxs 2>/dev/null && todo "Windows installer (packaging/windows): upstream's name, company, links and upgrade code"
+grep -rqE 'getartcraft|WordCraft' packaging/linux/nfpm.yaml packaging/linux/*.metainfo.xml.in 2>/dev/null && todo "Linux packages (packaging/linux): upstream's links, and the package id ai.storyteller.wordcraft is upstream's"
+todo "files this app saves name the shared writer in their metadata (ODT, RTF, LaTeX): needs a hook in upstream's library"
+todo "agent folder parent Documents/ArtCraft/Agents and the dictionaries folder are named by upstream's library"
+
+# 10. What the running interface shows.
 if [ "${GS_BRAND_SKIP_TESTS:-0}" != 1 ]; then
-  if cargo test -q -p wordcraft-ui-egui --lib brand:: >/tmp/gs-brand-test.log 2>&1 && grep -qE 'test result: ok\. [1-9]' /tmp/gs-brand-test.log; then ok "interface text test passes"; else bad "interface text test fails or did not run (see /tmp/gs-brand-test.log)"; fi
+  if cargo test -q -p wordcraft-ui-egui --lib brand:: >"${TMPDIR:-/tmp}/gs-brand-test.log" 2>&1 && grep -qE 'test result: ok\. [1-9]' "${TMPDIR:-/tmp}/gs-brand-test.log"; then ok "interface text test passes"; else bad "interface text test fails or did not run (see /tmp/gs-brand-test.log)"; fi
 fi
 
 [ "$fail" = 0 ] && echo "brand check: clean" || echo "brand check: NOT clean"

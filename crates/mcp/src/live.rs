@@ -31,8 +31,11 @@ pub use craft::automation::agents::WhenAppClosed;
 
 /// The id the ArtCraft Launcher's app list names WordCraft by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "wordcraft";
-/// The app's name in messages and in its default agent folder.
+/// The app's name in messages.
 pub const APP_NAME: &str = "Gradespace Write";
+/// The app's folder name in the default agent folder: one plain word, since the shared library
+/// gives no default folder for a name with a space in it. The same as the desktop app's.
+pub const AGENT_FOLDER_NAME: &str = "GradespaceWrite";
 /// The desktop app's file name beside the CLI (without `.exe`).
 const APP_EXE: &str = "wordcraft";
 
@@ -102,7 +105,7 @@ impl LiveConfig {
             launch: None,
             launch_timeout: agents::LAUNCH_TIMEOUT,
             allowed: agents_allowed_now,
-            default_folder: craft::control::agents::default_folder(APP_NAME),
+            default_folder: craft::control::agents::default_folder(AGENT_FOLDER_NAME),
         }
     }
 

@@ -425,6 +425,8 @@ fn controls(tab: &str) -> Vec<Control> {
             c("Full Screen", "view.fullScreen"),
             c("Macros", "tools.macros"),
         ],
+        // Gradespace Write: no community chat, so no key tip for it (`brand::COMMUNITY_CHAT`).
+        "Help" if !crate::brand::COMMUNITY_CHAT => vec![d("Help", "about"), d("Commands", "commands")],
         "Help" => vec![d("Help", "about"), c("Community Discord", "ui.discord"), d("Commands", "commands")],
         "Table Design" => {
             vec![m("Shading", "table.shading"), m("Borders", "table.borders"), c("Border Painter", "table.borderPainter")]

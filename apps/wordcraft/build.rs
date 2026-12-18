@@ -50,7 +50,7 @@ fn main() {
     res.set_icon(build_channel::windows_icon_path(nightly))
         .set("ProductName", if nightly { "Gradespace Write Nightly" } else { "Gradespace Write" })
         .set("FileDescription", if nightly { "Gradespace Write Nightly word processor" } else { "Gradespace Write word processor" })
-        .set("CompanyName", "Learning Machines LLC")
+        .set("CompanyName", "Gradespace Ltd")
         .set("LegalCopyright", "Copyright (c) the WordCraft authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "wordcraft.exe")
         .set("InternalName", "wordcraft");
