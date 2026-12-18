@@ -8701,6 +8701,13 @@ name = "wordcraft-control-key"
 version = "0.21.0"
 
 [[package]]
+name = "wordcraft-convert"
+version = "0.21.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "wordcraft-doc"
 version = "0.21.0"
 dependencies = [
@@ -8779,6 +8786,7 @@ dependencies = [
  "wordcraft-fonts",
  "wordcraft-formats",
  "wordcraft-geom",
+ "wordcraft-handwriting",
  "wordcraft-layout",
  "wordcraft-pdf",
  "wordcraft-render",
@@ -8786,7 +8794,6 @@ dependencies = [
 ]
 
 [[package]]
- "wordcraft-handwriting",
 name = "wordcraft-fonts"
 version = "0.21.0"
 dependencies = [
@@ -8950,6 +8957,7 @@ dependencies = [
  "wordcraft-engine",
  "wordcraft-fonts",
  "wordcraft-geom",
+ "wordcraft-handwriting",
  "wordcraft-layout",
  "wordcraft-render",
  "wordcraft-zotero",
@@ -8957,7 +8965,6 @@ dependencies = [
 ]
 
 [[package]]
- "wordcraft-handwriting",
 name = "wordcraft-validate"
 version = "0.21.0"
 dependencies = [
