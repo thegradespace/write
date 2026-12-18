@@ -20,7 +20,7 @@ fn has_rule(r: &wordcraft_validate::Report, rule: &str) -> bool {
 }
 
 fn has_mc_note(r: &wordcraft_validate::Report) -> bool {
-    r.coverage_notes.iter().any(|n| n.contains("contains mc:AlternateContent"))
+    r.coverage_notes.iter().any(|n| n.contains("contains an element treated as mc:AlternateContent"))
 }
 
 #[test]
