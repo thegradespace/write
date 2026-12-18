@@ -3,7 +3,7 @@ name = "wordcraft-convert"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Gradespace Workspace Convert: one command that turns a file into another type by handing it to the editor that owns it"
+description = "Gradespace Suite Convert: one command that turns a file into another type by handing it to the editor that owns it"
 
 [lints]
 workspace = true

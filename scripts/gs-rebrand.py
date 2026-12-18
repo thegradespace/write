@@ -22,7 +22,7 @@ import pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RENAMES = [
     (re.compile(r"\bWordCraft Nightly\b"), "Gradespace Write Nightly"),
-    (re.compile(r"\bArtCraft Launcher\b"), "Gradespace Workspace"),
+    (re.compile(r"\bArtCraft Launcher\b"), "Gradespace Suite"),
     (re.compile(r"\bWordCraft\b"), "Gradespace Write"),
     (re.compile(r"\bArtCraft\b"), "Gradespace"),
 ]

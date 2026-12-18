@@ -16,7 +16,7 @@ use std::sync::Mutex;
 /// The product's name.
 pub const PRODUCT: &str = "Gradespace Write";
 /// The suite it belongs to.
-pub const SUITE: &str = "Gradespace Workspace";
+pub const SUITE: &str = "Gradespace Suite";
 /// The company that publishes it.
 pub const COMPANY: &str = "Gradespace Ltd";
 /// What the About box says about the product.
@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn upstream_names_become_ours() {
         assert_eq!(shown("About WordCraft"), "About Gradespace Write");
-        assert_eq!(shown("WordCraft Nightly is managed by ArtCraft Launcher."), "Gradespace Write Nightly is managed by Gradespace Workspace.");
+        assert_eq!(shown("WordCraft Nightly is managed by ArtCraft Launcher."), "Gradespace Write Nightly is managed by Gradespace Suite.");
         assert_eq!(shown("Part of the Crafting Apps from the ArtCraft team."), "Part of the Crafting Apps from the Gradespace team.");
         assert_eq!(shown("Save"), "Save");
         assert_eq!(renamed("Start WordCraft"), "Start Gradespace Write");

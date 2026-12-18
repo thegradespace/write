@@ -135,7 +135,7 @@ fn headless(folders: &HeadlessFolders, author: Option<&str>) -> Result<Arc<Mutex
     let read = folders.read.first().map(PathBuf::as_path);
     let roots = AutomationRoots::new(read, folders.write.as_deref())?.ok_or_else(|| {
         format!(
-            "no folders to work in: give --automation-read-root DIR and --automation-write-root DIR, or turn on AI agents in Gradespace Workspace › Settings › AI agents to use {APP_NAME}'s agent folder"
+            "no folders to work in: give --automation-read-root DIR and --automation-write-root DIR, or turn on AI agents in Gradespace Suite › Settings › AI agents to use {APP_NAME}'s agent folder"
         )
     })?;
     let mut session = Headless::default().with_automation_roots(Some(roots));
@@ -179,9 +179,7 @@ impl Backend for Live {
             Some(Route::Window(window)) => window.lock().unwrap_or_else(PoisonError::into_inner).describe(),
             Some(Route::Headless(_)) => "headless session (no window)".into(),
             None => {
-                format!(
-                    "the open {APP_NAME} window while AI agents are on in Gradespace Workspace › Settings › AI agents, otherwise a headless session"
-                )
+                format!("the open {APP_NAME} window while AI agents are on in Gradespace Suite › Settings › AI agents, otherwise a headless session")
             }
         }
     }

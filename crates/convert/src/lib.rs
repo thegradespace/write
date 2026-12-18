@@ -1,4 +1,4 @@
-//! Gradespace Workspace Convert: Word to PDF, PDF to Word, Slides to PDF, Sheet to PDF and the
+//! Gradespace Suite Convert: Word to PDF, PDF to Word, Slides to PDF, Sheet to PDF and the
 //! other pairs the four editors can already do, behind one command.
 //!
 //! Nothing is converted here. Each editor (Write, PDF, Slides, Sheets) has a command-line tool

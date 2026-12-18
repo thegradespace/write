@@ -147,7 +147,7 @@ fn with_the_flag_the_launcher_switch_lets_plain_mcp_start() {
     let off = mcp_with(&[], std::slice::from_ref(&ping), &env);
     let stderr = String::from_utf8_lossy(&off.stderr);
     assert!(!off.status.success() && off.stdout.is_empty(), "started with the switch off: {stderr}");
-    assert!(stderr.contains("Gradespace Workspace") && stderr.contains("--automation-read-root"), "{stderr}");
+    assert!(stderr.contains("Gradespace Suite") && stderr.contains("--automation-read-root"), "{stderr}");
 
     let cli = s(Path::new(env!("CARGO_BIN_EXE_wordcraft-cli")));
     let list = json!({"version": 1, "apps": [{"id": "wordcraft", "name": "Gradespace Write", "command": cli, "args": ["mcp"]}]});

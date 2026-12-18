@@ -113,7 +113,7 @@ fn gradespace_check() -> craft::update::updater::CheckSource {
 /// A check whose only answer is that the Launcher owns this build's updates.
 #[cfg(not(target_arch = "wasm32"))]
 fn launcher_check() -> craft::update::updater::CheckSource {
-    let why = "Updates for Gradespace Write Nightly are managed by Gradespace Workspace. Open Gradespace Workspace to update it.".to_string();
+    let why = "Updates for Gradespace Write Nightly are managed by Gradespace Suite. Open Gradespace Suite to update it.".to_string();
     std::sync::Arc::new(move || Err(why.clone().into()))
 }
 
@@ -305,6 +305,6 @@ mod launcher_updates {
     #[test]
     fn a_nightly_check_never_reaches_the_network_and_names_the_launcher() {
         let error = super::launcher_check()().unwrap_err();
-        assert!(error.to_string().contains("Gradespace Workspace"), "{error}");
+        assert!(error.to_string().contains("Gradespace Suite"), "{error}");
     }
 }

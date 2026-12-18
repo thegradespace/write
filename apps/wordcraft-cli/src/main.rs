@@ -57,7 +57,7 @@ USAGE:
   wordcraft-cli mcp [--automation-read-root DIR --automation-write-root DIR] [--headless]
                     [--when-closed launch|headless|error] [--author NAME]
                                               MCP server on stdio. While AI agents are on in
-                                              Gradespace Workspace › Settings › AI agents, each tool
+                                              Gradespace Suite › Settings › AI agents, each tool
                                               call goes to the open Gradespace Write window, working in
                                               its agent folder (File › Options › Agents); while
                                               Gradespace Write is closed, --when-closed or that page's
@@ -399,12 +399,12 @@ const MCP_NEEDS_ROOTS: &str = "mcp: give both --automation-read-root DIR and --a
 /// Why `mcp` won't start while the suite's AI-MCP flag is on but the launcher's switch keeps agents
 /// out of the window: without roots it would have no folders to work in.
 const MCP_NEEDS_ROOTS_OR_AGENTS: &str = "mcp: give both --automation-read-root DIR and --automation-write-root DIR, or \
-     turn on AI agents in Gradespace Workspace › Settings › AI agents to work in Gradespace Write's open window and its agent folder";
+     turn on AI agents in Gradespace Suite › Settings › AI agents to work in Gradespace Write's open window and its agent folder";
 
 /// `--connect HOST:PORT`, from before plain `mcp` found the window by itself: kept for one release,
 /// ignored with this note on stderr, then removed.
 const MCP_CONNECT_DEPRECATED: &str = "wordcraft-cli: --connect is deprecated and will be removed in the next release: \
-     plain `wordcraft-cli mcp` finds the open Gradespace Write window by itself while AI agents are on in Gradespace Workspace › \
+     plain `wordcraft-cli mcp` finds the open Gradespace Write window by itself while AI agents are on in Gradespace Suite › \
      Settings › AI agents. The address given is not used.";
 
 const MCP_OPTIONS: &[OptionSpec] = &[
@@ -981,7 +981,7 @@ fn run_mcp(rest: &[String]) -> Result<(), Failure> {
             config.author = author;
             config.launch = std::env::current_exe().ok().and_then(|exe| wordcraft_mcp::live::launcher(&exe));
             eprintln!(
-                "wordcraft-cli: tool calls go to the open Gradespace Write window while AI agents are on in Gradespace Workspace, otherwise to a headless session (read root {}, write root {}; none: Gradespace Write's agent folder)",
+                "wordcraft-cli: tool calls go to the open Gradespace Write window while AI agents are on in Gradespace Suite, otherwise to a headless session (read root {}, write root {}; none: Gradespace Write's agent folder)",
                 show(config.read_root.as_deref()),
                 show(config.write_root.as_deref())
             );
