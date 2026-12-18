@@ -56,6 +56,9 @@ PACKAGING_RE = [
     (re.compile(r"\bWordCraft\.(?=[A-Z])"), "GradespaceWrite."),
     (re.compile(r"\bWordCraft\b"), "Gradespace Write"),
     (re.compile(r"\bArtCraft\b"), "Gradespace"),
+    # "Gradespace" is longer than eight letters, so the installer stores the folder as
+    # "short|long". Upstream's check compared the whole field, which only worked for "ArtCraft".
+    (re.compile(r"(\$\w+\['CraftSuiteFolder'\]\[1\]) -ne 'Gradespace'"), r"(\1 -split '\\|')[-1] -ne 'Gradespace'"),
 ]
 
 PACKAGING_DIRS = ("packaging/windows/", "packaging/linux/")
