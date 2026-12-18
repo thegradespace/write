@@ -188,6 +188,12 @@ pub fn run(plan: &Plan, tools: &Path) -> Result<u64, ConvertError> {
     if !plan.input.is_file() {
         return Err(ConvertError::Missing(plan.input.clone()));
     }
+    // The same file under two spellings ("a.docx" and "./a.docx", or another letter case on a Mac).
+    if let (Ok(input), Ok(output)) = (std::fs::canonicalize(&plan.input), std::fs::canonicalize(&plan.output))
+        && input == output
+    {
+        return Err(ConvertError::SameFile);
+    }
     let program = tools.join(plan.tool.program());
     if !program.is_file() {
         return Err(ConvertError::ToolMissing(plan.tool, program));
@@ -199,7 +205,10 @@ pub fn run(plan: &Plan, tools: &Path) -> Result<u64, ConvertError> {
     let script = script_path();
     let (mut cmd, steps) = command(&plan, tools, &script);
     if let Some(steps) = &steps {
-        std::fs::write(&script, steps).map_err(|e| failed(e.to_string()))?;
+        // A new file only: never write through a name something else put there.
+        use std::io::Write as _;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&script).map_err(|e| failed(e.to_string()))?;
+        file.write_all(steps.as_bytes()).map_err(|e| failed(e.to_string()))?;
     }
     let out = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).output();
     if steps.is_some() {
@@ -262,6 +271,19 @@ mod tests {
         let refused = tool("budget.xlsx", "budget.docx").unwrap_err();
         assert_eq!(refused, ConvertError::CannotWrite { tool: Tool::Sheets, from: "xlsx".into(), to: "docx".into() });
         assert!(refused.to_string().contains("it writes: .pdf, .xlsx"), "{refused}");
+    }
+
+    #[test]
+    fn the_same_file_under_another_spelling_is_refused_before_anything_runs() {
+        let dir = std::env::temp_dir().join(format!("gradespace-convert-same-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let file = dir.join("a.docx");
+        std::fs::write(&file, b"kept").unwrap();
+        let other = dir.join("sub").join("..").join("a.docx");
+        let plan = Plan { tool: Tool::Write, input: file.clone(), output: other };
+        assert_eq!(run(&plan, &dir).unwrap_err(), ConvertError::SameFile);
+        assert_eq!(std::fs::read(&file).unwrap(), b"kept");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
