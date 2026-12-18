@@ -24,6 +24,7 @@ repository = "https://github.com/storytold/wordcraft"
 wordcraft-geom = { path = "crates/geom" }
 wordcraft-doc = { path = "crates/doc" }
 wordcraft-fonts = { path = "crates/fonts" }
+wordcraft-handwriting = { path = "crates/handwriting" }
 wordcraft-layout = { path = "crates/layout" }
 wordcraft-docx = { path = "crates/docx" }
 wordcraft-docbin = { path = "crates/docbin" }

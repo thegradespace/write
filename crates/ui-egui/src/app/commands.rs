@@ -650,6 +650,10 @@ impl WordApp {
                 "insertPicture" => self.pick_picture(),
                 "addFont" => self.pick_font(),
                 "loadSystemFonts" => self.load_system_fonts(),
+                // Gradespace Write: Handwriting… from the command search; a click only, as for the other dialogs.
+                "handwriting" if self.user_origin => {
+                    let _ = dialogs::open(self, "handwriting", req);
+                }
                 "print" => {
                     self.ui.backstage = true;
                     self.ui.backstage_page = "print".into();

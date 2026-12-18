@@ -44,7 +44,7 @@ impl Sample {
 }
 
 /// A person's handwriting: the source every weight is built from.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Handwriting {
     /// Stable identifier, used for file names. Letters, digits and hyphens only.
     pub id: String,

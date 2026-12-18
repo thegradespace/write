@@ -629,6 +629,15 @@ pub(super) fn home(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .arrangement(Arrangement::Stacked)
             .show(ui);
     });
+    // Gradespace Write: write your own handwriting and use it as a font.
+    row.group(ribbon_group("handwriting", "Handwriting", "pen", None), |ui| {
+        Button::command(CommandRef::with_params("ui.dialog", json!({"name": "handwriting"})))
+            .icon(IconId::new("pen"))
+            .label(tl!("Handwriting").to_string())
+            .tooltip(tl!("Write each character once and type in your own handwriting").to_string())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+    });
 }
 
 #[cfg(test)]

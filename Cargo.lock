@@ -8786,6 +8786,7 @@ dependencies = [
 ]
 
 [[package]]
+ "wordcraft-handwriting",
 name = "wordcraft-fonts"
 version = "0.21.0"
 dependencies = [
@@ -8956,6 +8957,7 @@ dependencies = [
 ]
 
 [[package]]
+ "wordcraft-handwriting",
 name = "wordcraft-validate"
 version = "0.21.0"
 dependencies = [

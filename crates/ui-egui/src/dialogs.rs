@@ -16,6 +16,7 @@ mod find;
 mod find_replace;
 mod font;
 mod forms;
+mod handwriting;
 pub(crate) mod host;
 mod link;
 mod macros;
@@ -61,6 +62,8 @@ fn route(app: &mut WordApp, name: &str, params: &Value, parent: Option<DialogId>
         }
         "fontDownload" => crate::font_download::open(app, name, params, parent),
         "font" => font::open(app, name, params, parent),
+        // Gradespace Write: the handwriting list and the pad.
+        "handwriting" | "handwritingSetup" => handwriting::open(app, name, params, parent),
         // The font colour's More Colors… (the colour picker keeps its own answer route).
         "colors" => crate::colors::open(app, name, params),
         "phonetic" => phonetic::open(app, name, params, parent),
