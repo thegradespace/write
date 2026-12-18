@@ -2007,8 +2007,9 @@ fn compare_checks_the_default_folder_only_when_browsing() {
     let folder = std::path::absolute(std::env::temp_dir().join(format!("wordcraft-compare-default-folder-{}", std::process::id()))).unwrap();
     std::fs::create_dir_all(&folder).unwrap();
     let files = std::sync::Arc::new(craft::host::ScriptedFiles::held());
-    let host =
-        craft::host::Host::builder(craft::host::AppInfo { id: "wordcraft-test", name: "WordCraft", version: "0" }).files(files.clone()).build();
+    let host = craft::host::Host::builder(craft::host::AppInfo { id: "wordcraft-test", name: "Gradespace Write", version: "0" })
+        .files(files.clone())
+        .build();
     let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default()).with_host(std::sync::Arc::new(host));
     a.session.prefs.default_file_location = Some(folder.to_string_lossy().into_owned());
     let mut h = app_harness(a);
@@ -2047,8 +2048,9 @@ fn compare_checks_the_default_folder_only_when_browsing() {
 fn modal_dialogs_block_the_window_behind_them() {
     // Every pick the app asks for is recorded, none answered.
     let files = std::sync::Arc::new(craft::host::ScriptedFiles::held());
-    let host =
-        craft::host::Host::builder(craft::host::AppInfo { id: "wordcraft-test", name: "WordCraft", version: "0" }).files(files.clone()).build();
+    let host = craft::host::Host::builder(craft::host::AppInfo { id: "wordcraft-test", name: "Gradespace Write", version: "0" })
+        .files(files.clone())
+        .build();
     let a = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default()).with_host(std::sync::Arc::new(host));
     let mut h = app_harness(a);
     h.run_steps(6);

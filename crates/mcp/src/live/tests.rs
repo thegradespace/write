@@ -48,7 +48,7 @@ impl Drop for Folder {
 fn config(dir: &Folder, allowed: fn() -> bool) -> LiveConfig {
     let mut cfg = LiveConfig::new(dir.sub("settings"));
     cfg.allowed = allowed;
-    cfg.default_folder = Some(dir.0.join("Agents").join("WordCraft"));
+    cfg.default_folder = Some(dir.0.join("Agents").join("Gradespace Write"));
     cfg.when_closed = Some(WhenAppClosed::Error);
     cfg
 }
@@ -66,7 +66,7 @@ fn serve_window(settings: &std::path::Path) -> mpsc::Receiver<Value> {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&token_file, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
-    write_connection(settings, &Connection::new(port, token_file, "WordCraft test")).unwrap();
+    write_connection(settings, &Connection::new(port, token_file, "Gradespace Write test")).unwrap();
     let (first, frames) = mpsc::channel();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
@@ -184,7 +184,7 @@ fn the_agent_settings_come_from_the_apps_config_file() {
     let mut live = Live::new(config(&dir, || true));
     let folders = live.agent_folders().unwrap();
     assert_eq!(folders["read_folder"], json!("/in"));
-    assert!(folders["write_folder"].as_str().is_some_and(|f| f.ends_with("WordCraft")), "{folders}");
+    assert!(folders["write_folder"].as_str().is_some_and(|f| f.ends_with("Gradespace Write")), "{folders}");
 }
 
 /// Before the first call, `agent_folders` names the folders the next call will work in: with the

@@ -963,6 +963,10 @@ fn ribbon_and_chrome_buttons_have_responsive_hover_lighting_and_contrast() {
 /// across Light and Dark themes, and still dispatches `ui.discord` when clicked.
 #[test]
 fn title_bar_discord_button_keeps_accent_fill_and_icon_contrast_in_wide_and_narrow_windows() {
+    // Gradespace Write has no community chat, so there is no button to paint (`brand::COMMUNITY_CHAT`).
+    if !crate::brand::COMMUNITY_CHAT {
+        return;
+    }
     use egui::accesskit::Role;
 
     fn to_color32(rgba: craft::theme::Rgba) -> egui::Color32 {
@@ -1061,6 +1065,10 @@ fn title_bar_discord_button_keeps_accent_fill_and_icon_contrast_in_wide_and_narr
 /// Discord button retains the branded `discord` icon with `class="accent"` ink.
 #[test]
 fn discord_icons_distinguish_title_bar_pill_and_ribbon_accent() {
+    // Gradespace Write has no community chat, so there is no button to paint (`brand::COMMUNITY_CHAT`).
+    if !crate::brand::COMMUNITY_CHAT {
+        return;
+    }
     use egui::accesskit::Role;
 
     fn to_color32(rgba: craft::theme::Rgba) -> egui::Color32 {

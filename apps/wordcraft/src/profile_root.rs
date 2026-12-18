@@ -14,10 +14,10 @@ use std::path::PathBuf;
 use craft_nightly::AppProfileSpec;
 
 pub const APP_ID: &str = "wordcraft";
-pub const DISPLAY_NAME: &str = "WordCraft";
+pub const DISPLAY_NAME: &str = "Gradespace Write";
 pub const STABLE_PACKAGE_ID: &str = "ai.storyteller.wordcraft";
 pub const NIGHTLY_PACKAGE_ID: &str = "ai.storyteller.wordcraft.nightly";
-pub const STABLE_DIR_NAMES: &[&str] = &["wordcraft", "WordCraft", "craft-fonts", "Craft Fonts"];
+pub const STABLE_DIR_NAMES: &[&str] = &["wordcraft", "Gradespace Write", "craft-fonts", "Craft Fonts"];
 pub const FORBIDDEN_ENV_VARS: &[&str] = &["WORDCRAFT_PROFILE_DIR"];
 pub const FOLDER_ONLY_ENTRIES: &[&str] = &["recovery", "logs", "fonts", "Templates", "FontStore"];
 
@@ -60,11 +60,11 @@ fn extra_forbidden_roots_with(env: impl Fn(&str) -> Option<OsString>) -> Vec<Pat
         if let Some(local) =
             non_empty_abs(&env, "LOCALAPPDATA").or_else(|| non_empty_abs(&env, "USERPROFILE").map(|p| p.join("AppData").join("Local")))
         {
-            roots.push(local.join("Programs").join("ArtCraft").join("WordCraft"));
+            roots.push(local.join("Programs").join("Gradespace").join("Gradespace Write"));
         }
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(base) = non_empty_abs(&env, key) {
-                roots.push(base.join("ArtCraft").join("WordCraft"));
+                roots.push(base.join("Gradespace").join("Gradespace Write"));
             }
         }
     }
@@ -78,12 +78,12 @@ fn extra_forbidden_roots_with(env: impl Fn(&str) -> Option<OsString>) -> Vec<Pat
     }
     #[cfg(target_os = "macos")]
     {
-        roots.push(PathBuf::from("/Applications/WordCraft.app"));
+        roots.push(PathBuf::from("/Applications/Gradespace Write.app"));
         if let Some(home) = non_empty_abs(&env, "HOME") {
             let library = home.join("Library");
             roots.push(library.join("Preferences/ai.storyteller.wordcraft.plist"));
             roots.push(library.join("Saved Application State/ai.storyteller.wordcraft.savedState"));
-            roots.push(home.join("Applications/WordCraft.app"));
+            roots.push(home.join("Applications/Gradespace Write.app"));
         }
     }
     #[cfg(not(any(unix, target_os = "windows")))]
@@ -160,8 +160,8 @@ mod tests {
     fn macos_extra_forbidden_roots_cover_bundles_plist_and_saved_state() {
         let env = BTreeMap::from([(String::from("HOME"), OsString::from("/Users/tester"))]);
         let roots = extra_forbidden_roots_with(|k| env.get(k).cloned());
-        assert!(roots.contains(&PathBuf::from("/Applications/WordCraft.app")));
-        assert!(roots.contains(&PathBuf::from("/Users/tester/Applications/WordCraft.app")));
+        assert!(roots.contains(&PathBuf::from("/Applications/Gradespace Write.app")));
+        assert!(roots.contains(&PathBuf::from("/Users/tester/Applications/Gradespace Write.app")));
         assert!(roots.contains(&PathBuf::from("/Users/tester/Library/Preferences/ai.storyteller.wordcraft.plist")));
         assert!(roots.contains(&PathBuf::from("/Users/tester/Library/Saved Application State/ai.storyteller.wordcraft.savedState")));
     }
@@ -175,9 +175,9 @@ mod tests {
             (String::from("ProgramFiles(x86)"), OsString::from(r"C:\Program Files (x86)")),
         ]);
         let roots = extra_forbidden_roots_with(|k| env.get(k).cloned());
-        assert!(roots.contains(&PathBuf::from(r"C:\Users\tester\AppData\Local\Programs\ArtCraft\WordCraft")));
-        assert!(roots.contains(&PathBuf::from(r"C:\Program Files\ArtCraft\WordCraft")));
-        assert!(roots.contains(&PathBuf::from(r"C:\Program Files (x86)\ArtCraft\WordCraft")));
+        assert!(roots.contains(&PathBuf::from(r"C:\Users\tester\AppData\Local\Programs\Gradespace\Gradespace Write")));
+        assert!(roots.contains(&PathBuf::from(r"C:\Program Files\Gradespace\Gradespace Write")));
+        assert!(roots.contains(&PathBuf::from(r"C:\Program Files (x86)\Gradespace\Gradespace Write")));
     }
 
     #[test]

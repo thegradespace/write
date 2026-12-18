@@ -379,7 +379,7 @@ pub fn t(s: &str) -> &str {
 /// has (Russian's 2, 5 and 21 differ).
 pub fn tn(n: u64, one: &str, other: &str) -> String {
     let lang = current();
-    lang.i18n().trn(lang.lang, n, one, other)
+    crate::brand::renamed(&lang.i18n().trn(lang.lang, n, one, other))
 }
 
 /// `s` in the current language as worded for `context` (`preview`, `template`), falling back to
@@ -391,7 +391,7 @@ pub fn tc<'a>(context: &str, s: &'a str) -> &'a str {
 /// [`tc`] in a given language.
 pub fn trc<'a>(lang: Lang, context: &str, s: &'a str) -> &'a str {
     let s = display_source(s);
-    lang.i18n().tc(lang.lang, context, s)
+    crate::brand::shown(lang.i18n().tc(lang.lang, context, s))
 }
 
 /// `s`'s translation for `context` in the current language, with no fallback to the plain row
@@ -400,13 +400,14 @@ pub fn trc<'a>(lang: Lang, context: &str, s: &'a str) -> &'a str {
 pub fn get<'a>(context: &str, s: &'a str) -> Option<&'a str> {
     let s = display_source(s);
     let lang = current();
-    lang.i18n().get(lang.lang, context, s)
+    lang.i18n().get(lang.lang, context, s).map(crate::brand::shown)
 }
 
 /// `s` in `lang`; strings without a translation come back unchanged.
 pub fn tr(lang: Lang, s: &str) -> &str {
     let s = display_source(s);
-    lang.i18n().t(lang.lang, s)
+    // Gradespace Write: the one place translated text takes our names (see `brand`).
+    crate::brand::shown(lang.i18n().t(lang.lang, s))
 }
 
 /// A style's name as the interface shows it: built-in styles (`Normal`, `Heading 2`, `TOC 3`) in
@@ -486,7 +487,7 @@ pub(crate) fn embedded_host(ctx: &egui::Context) {
 
 #[cfg(test)]
 fn install_test_host(ctx: &egui::Context, i18n: std::sync::Arc<I18n>, lang: craft::i18n::Lang) {
-    craft::host::Host::builder(craft::host::AppInfo { id: "wordcraft", name: "WordCraft", version: "0" }).i18n(i18n).lang(lang).install(ctx);
+    craft::host::Host::builder(craft::host::AppInfo { id: "wordcraft", name: "Gradespace Write", version: "0" }).i18n(i18n).lang(lang).install(ctx);
 }
 
 /// For a test that needs the embedded catalogs: `false`, with a note, when none were embedded

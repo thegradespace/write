@@ -29,7 +29,7 @@ use crate::{WordApp, i18n};
 /// The id the ArtCraft Launcher's app list names WordCraft by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "wordcraft";
 /// WordCraft's name in its default agent folder, `Documents/ArtCraft/Agents/WordCraft`.
-pub const AGENT_APP_NAME: &str = "WordCraft";
+pub const AGENT_APP_NAME: &str = "Gradespace Write";
 /// The settings section and Options page the agent settings live in.
 pub const PAGE: &str = "integrations";
 

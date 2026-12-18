@@ -17,7 +17,7 @@ fn odt() -> Vec<u8> {
         ("mimetype", b"application/vnd.oasis.opendocument.text"),
         ("content.xml", content.as_bytes()),
         ("Object 1/content.xml", sheet.as_bytes()),
-        ("ObjectReplacements/Object 1", b"VCLMTF not a picture WordCraft draws"),
+        ("ObjectReplacements/Object 1", b"VCLMTF not a picture Gradespace Write draws"),
     ];
     for (name, data) in entries {
         z.add(name, data, craft_zip::Compression::Deflated).unwrap();

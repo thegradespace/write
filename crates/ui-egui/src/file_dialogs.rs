@@ -729,7 +729,7 @@ mod picture_dispatch_tests {
             // Routing depends on the supplied name; the insertion decoder probes these PNG bytes.
             let bytes = crate::paste_picture::png_from_rgba(4, 4, vec![200; 4 * 4 * 4]).unwrap();
             let files = Arc::new(ScriptedFiles::held());
-            let host = Host::builder(AppInfo { id: "wordcraft-test", name: "WordCraft", version: "0" }).files(files.clone()).build();
+            let host = Host::builder(AppInfo { id: "wordcraft-test", name: "Gradespace Write", version: "0" }).files(files.clone()).build();
             let session = wordcraft_engine::Session::new(wordcraft_doc::Document::new());
             let mut app = WordApp::new(session, crate::Services::default()).with_host(Arc::new(host));
             let document = app.session.document_id();

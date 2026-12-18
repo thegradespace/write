@@ -42,8 +42,9 @@ fn legacy_word_bytes() -> Vec<u8> {
 /// An app over `files`.
 fn app_over(files: &Arc<ScriptedFiles>, document: wordcraft_doc::Document) -> WordApp {
     // PLAN: assumed `WordApp::with_host(Arc<Host>) -> Self` (app.H1, S-L103)
-    let host =
-        craft::host::Host::builder(craft::host::AppInfo { id: "wordcraft-test", name: "WordCraft", version: "0" }).files(files.clone()).build();
+    let host = craft::host::Host::builder(craft::host::AppInfo { id: "wordcraft-test", name: "Gradespace Write", version: "0" })
+        .files(files.clone())
+        .build();
     WordApp::new(Session::new(document), Services::default()).with_host(Arc::new(host))
 }
 

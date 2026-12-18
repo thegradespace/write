@@ -31,7 +31,7 @@ impl Folder {
     }
 
     fn agent_folder(&self) -> PathBuf {
-        self.0.join("Agents").join("WordCraft")
+        self.0.join("Agents").join("Gradespace Write")
     }
 }
 
@@ -44,7 +44,7 @@ impl Drop for Folder {
 /// An app whose agent link keeps its files in `dir`'s settings folder and whose default agent
 /// folder is in `dir`, with `switch` as the launcher's switch.
 fn linked(dir: &Folder, switch: AgentSwitch) -> WordApp {
-    let link = AgentLink::new(Some(dir.settings()), "WordCraft test");
+    let link = AgentLink::new(Some(dir.settings()), "Gradespace Write test");
     let agents = Agents::new(link, switch).with_default_folder(Some(dir.agent_folder()));
     let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Services::default()).with_agents(agents);
     app.fonts_frames = 2;
@@ -78,7 +78,7 @@ fn the_launcher_switch_starts_and_stops_the_agent_link() {
     assert!(on.is_some() && app.control.is_some(), "on in the launcher: the link serves");
     assert!(dir.settings().join(CONNECTION_FILE).is_file(), "and says where");
     let roots = app.agent_roots().expect("agent requests are confined");
-    assert!(roots.write_root().is_some_and(|root| root.ends_with("WordCraft")), "to the agent folder");
+    assert!(roots.write_root().is_some_and(|root| root.ends_with("Gradespace Write")), "to the agent folder");
     app.sync_agents(&ctx);
     assert_eq!(port(&app), on, "no change, no restart");
     assert_eq!(app.agent_link_json()["port"], json!(on));
@@ -108,7 +108,7 @@ fn an_agent_saves_inside_its_folder_and_is_refused_outside() {
     let ctx = crate::test_harness::context();
     let mut app = linked(&dir, AgentSwitch::fixed(true, true));
     app.sync_agents(&ctx);
-    let window = find_window(&dir.settings(), "WordCraft").unwrap().expect("the window accepts agents");
+    let window = find_window(&dir.settings(), "Gradespace Write").unwrap().expect("the window accepts agents");
     let addr = window.addr().parse().unwrap();
     let token = window.token.clone();
     let inside = dir.agent_folder().join("inside.docx");

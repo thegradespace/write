@@ -25,7 +25,8 @@ impl Default for Runtime {
     fn default() -> Self {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
-            updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_translator(translate),
+            // Gradespace Write: this copy never asks upstream's servers for an update (see `gradespace_check`).
+            updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_translator(translate).with_source(gradespace_check()),
             #[cfg(not(target_arch = "wasm32"))]
             startup_check: false,
             #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -100,10 +101,19 @@ fn refused_check() -> craft::update::updater::CheckSource {
     std::sync::Arc::new(move || Err(why.clone().into()))
 }
 
+/// Gradespace Write: the answer to every update check. Upstream's updater would fetch upstream's
+/// release and replace this program with it, so the check is answered here and nothing is
+/// contacted. Gradespace's own update channel replaces this.
+#[cfg(not(target_arch = "wasm32"))]
+fn gradespace_check() -> craft::update::updater::CheckSource {
+    let why = "This copy of Gradespace Write does not update itself. New versions come from Gradespace.".to_string();
+    std::sync::Arc::new(move || Err(why.clone().into()))
+}
+
 /// A check whose only answer is that the Launcher owns this build's updates.
 #[cfg(not(target_arch = "wasm32"))]
 fn launcher_check() -> craft::update::updater::CheckSource {
-    let why = "Updates for WordCraft Nightly are managed by ArtCraft Launcher. Open ArtCraft Launcher to update it.".to_string();
+    let why = "Updates for Gradespace Write Nightly are managed by Gradespace Workspace. Open Gradespace Workspace to update it.".to_string();
     std::sync::Arc::new(move || Err(why.clone().into()))
 }
 
@@ -295,6 +305,6 @@ mod launcher_updates {
     #[test]
     fn a_nightly_check_never_reaches_the_network_and_names_the_launcher() {
         let error = super::launcher_check()().unwrap_err();
-        assert!(error.to_string().contains("ArtCraft Launcher"), "{error}");
+        assert!(error.to_string().contains("Gradespace Workspace"), "{error}");
     }
 }

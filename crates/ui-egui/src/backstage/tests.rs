@@ -552,11 +552,11 @@ fn save_as_saves_in_wordcraft_when_the_system_dialog_never_shows() {
     a.run("text.insert", json!({"text": "Saved past a silent portal"})).unwrap();
     let mut h = file_page(a, "saveAs");
     assert!(files.requests().is_empty(), "nothing is asked until a button is pressed");
-    h.get_by_label("Browse in WordCraft…").click();
+    h.get_by_label("Browse in Gradespace Write…").click();
     h.run_steps(6);
     let asked = files.requests();
     assert_eq!(asked.len(), 1, "one pick: {asked:?}");
-    assert!(asked[0].fallback, "the request asks for WordCraft's own chooser");
+    assert!(asked[0].fallback, "the request asks for Gradespace Write's own chooser");
     assert_eq!(asked[0].kind, craft::host::PickKind::Save);
     assert_eq!(h.state().session.path.as_deref(), Some(saved.as_path()));
     assert!(!h.state().ui.backstage, "the page closes once saved");
@@ -593,7 +593,7 @@ fn open_page_browse_opens_a_document_instead_of_inserting_it() {
             app.run("insert.object", json!({})).unwrap();
         }
         let mut h = file_page(app, "open");
-        h.get_by_label("Browse in WordCraft…").click();
+        h.get_by_label("Browse in Gradespace Write…").click();
         h.run_steps(4);
         let requests = files.requests();
         assert_eq!(requests.len(), if pending_object { 2 } else { 1 });
@@ -659,11 +659,11 @@ fn open_page_can_continue_the_pending_object_picker() {
 fn export_page_offers_wordcrafts_own_browser() {
     let files = Arc::new(ScriptedFiles::new());
     let mut h = file_page(app_with_files(&files), "export");
-    h.get_by_label("Browse in WordCraft…").click();
+    h.get_by_label("Browse in Gradespace Write…").click();
     h.run_steps(4);
     let asked = files.requests();
     let request = asked.last().expect("the button asked the file service");
-    assert!(request.fallback, "the request asks for WordCraft's own chooser: {request:?}");
+    assert!(request.fallback, "the request asks for Gradespace Write's own chooser: {request:?}");
     assert!(request.filters.iter().any(|f| f.extensions.iter().any(|e| e == "pdf")), "with the PDF type: {request:?}");
 }
 
@@ -827,8 +827,12 @@ fn about_stays_at_the_bottom_of_a_side_menu_that_fits() {
     assert!(about.max.y <= 900.0, "About is inside the window: {about:?}");
     // The menu is as tall as the window, so its footer is at the window's foot, not under Options.
     assert!(about.max.y > 820.0, "About is at the foot of the window: {about:?}");
-    let discord = h.get_by_label("Discord community").rect();
-    assert!(discord.max.y <= about.min.y + 1.0, "the community link is above About: {discord:?} {about:?}");
+    if crate::brand::COMMUNITY_CHAT {
+        let discord = h.get_by_label("Discord community").rect();
+        assert!(discord.max.y <= about.min.y + 1.0, "the community link is above About: {discord:?} {about:?}");
+    } else {
+        assert!(h.query_by_label("Discord community").is_none(), "no community link without a community chat");
+    }
     assert!((about.min.x - options.min.x).abs() < 1.0 && about.width() > 80.0, "About spans the menu: {about:?}");
     assert!((about.min.x - options.min.x).abs() < 1.0, "in the same column: {about:?} {options:?}");
 }

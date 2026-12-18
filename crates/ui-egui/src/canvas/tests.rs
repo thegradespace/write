@@ -220,7 +220,7 @@ fn caret_contrasts_with_what_lies_under_it() {
     assert_eq!(caret_contrast(Rgb(0x33, 0x33, 0x33)), Color32::WHITE, "dark paper");
     assert_eq!(caret_contrast(Rgb(0xC0, 0xC0, 0xC0)), Color32::BLACK, "light grey");
 
-    let doc = wordcraft_doc::Document::from_text("Hello WordCraft");
+    let doc = wordcraft_doc::Document::from_text("Hello Gradespace Write");
     let mut a = WordApp::new(wordcraft_engine::Session::new(doc), Default::default());
     let at = |a: &mut WordApp, off: usize| {
         let layout = a.session.layout();
@@ -248,7 +248,7 @@ fn caret_contrasts_with_what_lies_under_it() {
 #[test]
 fn read_mode_page_color_sets_the_reading_paper() {
     use wordcraft_doc::props::Rgb;
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello WordCraft")), Default::default());
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello Gradespace Write")), Default::default());
     a.run("design.pageColor", json!({"color": "#102040"})).unwrap();
     let paper = |a: &WordApp| page_render_options(a, false).paper_of(&a.session.doc);
     assert_eq!(paper(&a), Rgb(0x10, 0x20, 0x40), "Print Layout shows the page color");
@@ -291,7 +291,7 @@ fn read_mode_page_color_sets_the_reading_paper() {
 #[test]
 fn drawing_over_the_pages_follows_the_read_mode_page_color() {
     use wordcraft_doc::props::Rgb;
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello WordCraft")), Default::default());
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello Gradespace Write")), Default::default());
     a.run("design.pageColor", json!({"color": "#102040"})).unwrap();
     let blank = |a: &WordApp| page_render_options(a, false).blank_paper();
     let grey = Rgb(wordcraft_render::DARK_PAPER, wordcraft_render::DARK_PAPER, wordcraft_render::DARK_PAPER);
@@ -317,7 +317,7 @@ fn drawing_over_the_pages_follows_the_read_mode_page_color() {
 /// text's measure gave after the port.
 #[test]
 fn read_mode_lays_out_several_columns_at_1440() {
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello WordCraft")), Default::default());
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello Gradespace Write")), Default::default());
     a.run("view.readMode", json!({})).unwrap();
     let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
         |ui, app: &mut WordApp| {
@@ -337,7 +337,7 @@ fn read_mode_lays_out_several_columns_at_1440() {
 #[test]
 fn read_mode_pager_is_at_the_bottom_right() {
     use egui_kittest::kittest::Queryable;
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello WordCraft")), Default::default());
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello Gradespace Write")), Default::default());
     a.run("view.readMode", json!({})).unwrap();
     let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
         |ui, app: &mut WordApp| {
@@ -359,7 +359,7 @@ fn read_mode_pager_is_at_the_bottom_right() {
 /// there is no caret, so the page's draw list isn't built for it.
 #[test]
 fn caret_colour_is_not_worked_out_while_the_caret_is_hidden() {
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello WordCraft")), Default::default());
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello Gradespace Write")), Default::default());
     a.run("select.text", json!({"text": "Hello"})).unwrap();
     let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
         |ui, app: &mut WordApp| {
@@ -2421,7 +2421,7 @@ fn ime_equation_replacement_starts_a_new_context() {
 /// the preview follows the pointer, and the object shows twice.
 #[test]
 fn the_view_key_changes_when_a_drag_takes_an_object_off_the_page() {
-    let doc = wordcraft_doc::Document::from_text("Hello WordCraft");
+    let doc = wordcraft_doc::Document::from_text("Hello Gradespace Write");
     let app = WordApp::new(wordcraft_engine::Session::new(doc), Default::default());
     let object = Pos::body(0, 5);
     let hidden = view_key(&app, false, Some(&object));

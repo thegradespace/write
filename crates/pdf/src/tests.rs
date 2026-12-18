@@ -72,7 +72,7 @@ fn sample() -> Document {
     let n = h1.len();
     h1.insert_object(n, InlineObject::BookmarkStart { name: "intro".into() }, &CharProps::default()).unwrap();
     b.push(para_block(h1));
-    let mut p = Paragraph::with_text("Hello WordCraft, ", CharProps::default());
+    let mut p = Paragraph::with_text("Hello Gradespace Write, ", CharProps::default());
     let n = p.len();
     p.insert_text(n, "bold words", &CharProps { bold: Some(true), ..Default::default() }).unwrap();
     let n = p.len();
@@ -304,7 +304,7 @@ fn exports_pages_text_and_structure() {
     let all = squash(&text.concat());
     for w in [
         "Introduction",
-        "Hello WordCraft,",
+        "Hello Gradespace Write,",
         "bold words",
         "website",
         "Details",
@@ -317,7 +317,7 @@ fn exports_pages_text_and_structure() {
     ] {
         assert!(all.contains(w), "{w:?} missing from {all:?}");
     }
-    assert!(squash(&text[0]).contains("Hello WordCraft, bold words and a website back to top"), "{:?}", text[0]);
+    assert!(squash(&text[0]).contains("Hello Gradespace Write, bold words and a website back to top"), "{:?}", text[0]);
 
     let raw = String::from_utf8_lossy(&export(&d, &PdfOptions { compress: false, ..Default::default() }).unwrap()).into_owned();
     assert!(raw.contains("/FontFile2") || raw.contains("/FontFile3"), "embedded fonts");
@@ -3908,7 +3908,9 @@ fn undecodable_pictures_keep_their_grey_box_bytes() {
     assert!(text.contains("0.8157 0.8157 0.8157") || text.contains(".81"), "the grey box is drawn: {}", text.len());
     // FNV-1a of the file, recorded from the export before the shared decode check existed.
     let h = a.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3));
-    assert_eq!(h, 0x1edbbffab353d744, "{h:#x}");
+    // Gradespace Write: the file names us as its creator and producer, so its bytes differ from upstream's
+    // (0x1edbbffab353d744 there) in that one string.
+    assert_eq!(h, 0xabf0c3d685b60079, "{h:#x}");
 }
 
 /// A page with a chart label and an equation, exported without compression. Chart and equation

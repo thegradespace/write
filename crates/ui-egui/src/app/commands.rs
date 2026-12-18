@@ -999,13 +999,13 @@ impl WordApp {
             // MCP get an error.
             "ui.makeDefaultApp" => {
                 return Some(Err(
-                    "making WordCraft the default app needs a click in File › Options › General; scripts and agents can't change system defaults"
+                    "making Gradespace Write the default app needs a click in File › Options › General; scripts and agents can't change system defaults"
                         .into(),
                 ));
             }
             "ui.discord" => {
-                self.canvas.open_url = Some("https://discord.gg/artcraft".into());
-                json!({})
+                // Gradespace Write: upstream opens its own Discord here (see `brand::COMMUNITY_CHAT`).
+                return Some(Err("Gradespace Write has no community chat yet".into()));
             }
             "ui.caretAnimation" => {
                 // File › Options › Advanced › Animation: `value` true or false turns the caret's
@@ -1122,7 +1122,7 @@ impl WordApp {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn make_default_app(&mut self) -> Result<Value, String> {
         let Some(hook) = self.services.make_default_app.as_ref() else {
-            return Err("WordCraft can't change the default apps here; use your system's settings".into());
+            return Err("Gradespace Write can't change the default apps here; use your system's settings".into());
         };
         match hook() {
             Ok(DefaultApp::SettingsOpened) => {
@@ -1140,7 +1140,7 @@ impl WordApp {
                     _ => "",
                 };
                 let msg = match e.text() {
-                    Some(text) => i18n::fmt(tl!(text.english), &[("app", "WordCraft"), ("error", detail)]),
+                    Some(text) => i18n::fmt(tl!(text.english), &[("app", "Gradespace Write"), ("error", detail)]),
                     None => i18n::fmt(tl!("Couldn't make WordCraft the default: {error}"), &[("error", detail)]),
                 };
                 self.status(msg.clone());

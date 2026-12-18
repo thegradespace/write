@@ -14,7 +14,7 @@ pub fn needs_native_error(flavor: BuildFlavor, desktop_session: bool) -> bool {
 pub fn version(flavor: BuildFlavor, stable: &str) -> String {
     match flavor {
         BuildFlavor::Stable => stable.to_owned(),
-        BuildFlavor::NightlyV1 => format!("WordCraft {stable} (nightly-v1)"),
+        BuildFlavor::NightlyV1 => format!("Gradespace Write {stable} (nightly-v1)"),
     }
 }
 
@@ -57,7 +57,7 @@ mod tests {
     #[test]
     fn nightly_version_query_is_unambiguous_and_never_reinterprets_file_arguments() {
         assert_eq!(version(BuildFlavor::Stable, "0.18.1"), "0.18.1");
-        assert_eq!(version(BuildFlavor::NightlyV1, "0.18.1"), "WordCraft 0.18.1 (nightly-v1)");
+        assert_eq!(version(BuildFlavor::NightlyV1, "0.18.1"), "Gradespace Write 0.18.1 (nightly-v1)");
         assert!(version_query(&["--version".into()]));
         assert!(version_query(&["-V".into()]));
         assert!(!version_query(&["--".into(), "--version".into()]));

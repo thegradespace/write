@@ -174,7 +174,7 @@ fn has_smart_art(s: &Session) -> Option<&'static str> {
     match selected(s) {
         Some((_, InlineObject::Graphic { graphic, .. })) if graphic.smart_art.is_some() => None,
         Some((_, InlineObject::Graphic { graphic, .. })) if graphic.kind == GraphicKind::Diagram => {
-            Some("this diagram was made in another program: WordCraft shows it but can't edit it")
+            Some("this diagram was made in another program: Gradespace Write shows it but can't edit it")
         }
         _ => Some("select a diagram first"),
     }

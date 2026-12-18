@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"style": string (id or name), "scope"?: "document" (this document only) | "new" (this document and all new documents based on the Normal template; the default)} — the style, with the styles it is based on, its next and linked styles and the lists it uses, saved for new documents ("document" changes nothing)"#)
             .pure(),
         CommandSpec::new("defaults.reset", "Reset Default Formatting", "File › Options › Advanced", reset)
-            .params(r#"{} — deletes the Normal template: new documents use WordCraft's built-in formatting again. Can't be undone. Open documents don't change."#)
+            .params(r#"{} — deletes the Normal template: new documents use Gradespace Write's built-in formatting again. Can't be undone. Open documents don't change."#)
             .pure(),
     ]
 }
@@ -167,7 +167,7 @@ fn load_template(s: &mut Session) -> Option<Document> {
         Ok(t) => Some(t),
         Err(e) => {
             log::warn!("Normal template unreadable: {e}");
-            s.status = "The Normal template couldn't be read, so this document uses WordCraft's built-in formatting.".into();
+            s.status = "The Normal template couldn't be read, so this document uses Gradespace Write's built-in formatting.".into();
             None
         }
     }
@@ -184,7 +184,7 @@ fn apply_guarded(s: &mut Session, d: &mut Document, apply: impl FnOnce(&mut Docu
     }
     *d = backup;
     log::warn!("Normal template couldn't be applied (it panicked); using the document without it");
-    s.status = "The Normal template couldn't be applied, so this document uses WordCraft's built-in formatting.".into();
+    s.status = "The Normal template couldn't be applied, so this document uses Gradespace Write's built-in formatting.".into();
     false
 }
 
@@ -330,7 +330,7 @@ fn reset(s: &mut Session, _: &Value) -> CmdResult {
         return Err(CmdError::Failed("this session has no Normal template (headless or without preferences)".into()));
     }
     s.pending_template.push(TemplateEdit::Reset);
-    s.status = "New documents will use WordCraft's built-in formatting.".into();
+    s.status = "New documents will use Gradespace Write's built-in formatting.".into();
     Ok(json!({"reset": true}))
 }
 

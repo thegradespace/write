@@ -4,9 +4,9 @@ use craft::menu::{CommandRef, Gate, Item, ItemRole, Layout, LayoutOptions, Menu,
 use serde_json::json;
 use wordcraft_ui_egui::{WordApp, i18n};
 
-const APP_NAME: &str = "WordCraft";
-const ABOUT: &str = "About WordCraft";
-const QUIT: &str = "Quit WordCraft";
+const APP_NAME: &str = "Gradespace Write";
+const ABOUT: &str = "About Gradespace Write";
+const QUIT: &str = "Quit Gradespace Write";
 
 /// The application menu, with `tr` the translation of an English string.
 pub(super) fn layout(tr: &dyn Fn(&'static str) -> String) -> Layout {
@@ -47,7 +47,7 @@ pub(super) fn install(ctx: &egui::Context, app: &WordApp) -> Option<NativeMenu> 
     if let Some(menu) = &mut menu {
         menu.set_modal_rules(modal_rules());
     } else {
-        log::warn!("the WordCraft application menu could not be installed");
+        log::warn!("the Gradespace Write application menu could not be installed");
     }
     menu
 }
@@ -97,10 +97,10 @@ mod tests {
     /// The catalogs translate "About WordCraft" and have no "About {app}" row.
     #[test]
     fn about_shows_the_catalogs_translation() {
-        let translate = |s: &'static str| if s == "About WordCraft" { "Über WordCraft".to_owned() } else { s.to_owned() };
+        let translate = |s: &'static str| if s == "About Gradespace Write" { "Über Gradespace Write".to_owned() } else { s.to_owned() };
         let layout = layout(&translate);
         let about = layout.bar.items().into_iter().find(|item| item.role == Some(ItemRole::About)).unwrap();
-        assert_eq!(about.label, "Über WordCraft");
+        assert_eq!(about.label, "Über Gradespace Write");
     }
 
     /// ⌘Q and the menu's Quit run `ui.quit`, which asks about unsaved documents; craft's built-in Quit only closes the root window (#8709).
