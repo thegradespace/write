@@ -12,7 +12,7 @@ from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIR = ROOT / "assets" / "app-icon"
-ID = "ai.storyteller.wordcraft"
+ID = "com.gradespace.write"
 render_py = sys.argv[1]
 svg = (DIR / "wordcraft.svg").read_text()
 # macOS icons sit on Apple's grid: an 824/1024 body with a transparent margin.

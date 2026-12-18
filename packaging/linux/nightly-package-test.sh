@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Render the Nightly Linux tar exactly as package.sh does, without building or opening WordCraft,
+# Render the Nightly Linux tar exactly as package.sh does, without building or opening Gradespace Write,
 # and run the launcher it installs. Guards the tar step's paths and the launcher's argument rules.
 set -euo pipefail
 
@@ -58,7 +58,7 @@ expect "$(printf '<%s>\n<%s>\n<%s>\n<%s>\n<%s>\n<%s>\n<%s>' \
   'doc with spaces.docx' '--other-name.docx'
 expect "$(printf '<%s>' --version)" --version
 expect "$(printf '<%s>' -V)" -V
-# The ArtCraft Launcher's own form passes through untouched, including the root it chose.
+# The Gradespace Suite's own form passes through untouched, including the root it chose.
 root="$work/launcher profile with space"
 expect "$(printf '<%s>\n<%s>\n<%s>\n<%s>\n<%s>\n<%s>' \
   --launch-profile nightly-v1 --profile-root "$root" -- 'a.docx')" \

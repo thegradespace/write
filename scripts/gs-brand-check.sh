@@ -59,8 +59,8 @@ if grep -qE 'AGENT_APP_NAME: &str = "[A-Za-z0-9_-]+";' crates/ui-egui/src/agents
 # 9. Known and not yet done. These do not fail the check, because nothing is built from them
 #    yet; each must be done before a build for that system is given to anyone.
 todo() { echo "todo  $*"; }
-grep -q 'WordCraft' packaging/windows/wordcraft.wxs 2>/dev/null && todo "Windows installer (packaging/windows): upstream's name, company, links and upgrade code"
-grep -rqE 'getartcraft|WordCraft' packaging/linux/nfpm.yaml packaging/linux/*.metainfo.xml.in 2>/dev/null && todo "Linux packages (packaging/linux): upstream's links, and the package id ai.storyteller.wordcraft is upstream's"
+if python3 scripts/gs-packaging.py --check >/dev/null 2>&1; then ok "Windows and Linux packaging carry our names, links, upgrade code and app id"; else bad "Windows or Linux packaging still has upstream names (run scripts/gs-packaging.py)"; fi
+todo "Windows installer and Linux packages have never been built: no packaging tools on the Mac this was made on"
 todo "files this app saves name the shared writer in their metadata (ODT, RTF, LaTeX): needs a hook in upstream's library"
 todo "agent folder parent Documents/ArtCraft/Agents and the dictionaries folder are named by upstream's library"
 

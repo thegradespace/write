@@ -41,7 +41,7 @@ class NightlyMetadata(unittest.TestCase):
         for key in POLICY.ASSOCIATIONS:
             self.assertNotIn(key, rendered)
         self.assertNotEqual(rendered["CFBundleIdentifier"], stable["CFBundleIdentifier"])
-        self.assertEqual(rendered["CFBundleIdentifier"], "ai.storyteller.wordcraft.nightly")
+        self.assertEqual(rendered["CFBundleIdentifier"], "com.gradespace.write.nightly")
         self.assertEqual(rendered["CFBundleExecutable"], "WordCraft")
         self.assertEqual(rendered["WordCraftVersion"], VERSION)
         self.assertEqual(rendered["WordCraftBuildCommit"], COMMIT)

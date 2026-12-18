@@ -5,7 +5,7 @@
   "source_commit": null,
   "inputs": [
     {
-      "path": "assets/app-icon/hicolor/256x256/apps/ai.storyteller.wordcraft.png",
+      "path": "assets/app-icon/hicolor/256x256/apps/com.gradespace.write.png",
       "sha256": "7c1791408282d01e8c5d0cb1f4080971eaa412c60518694a1cec1e60b23c7406",
       "purpose": "Windows/Linux native256 master"
     },

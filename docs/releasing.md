@@ -70,9 +70,9 @@ That launcher is the deb/rpm `/usr/bin/wordcraft-nightly` wrapper (real binary i
 bundle also installs. The app-owned Nightly tar's `wordcraft` is craft-common-actions' shared
 template instead (`packaging/linux/nightly-tar-launch.sh`, #363 rendered for this app), starting
 `wordcraft-bin` beside it with
-`--profile-root ${XDG_DATA_HOME:-$HOME/.local/share}/ai.storyteller.wordcraft.nightly`, and asking a
+`--profile-root ${XDG_DATA_HOME:-$HOME/.local/share}/com.gradespace.write.nightly`, and asking a
 bare `--version`/`-V` in the Launcher's form. `XDG_DATA_HOME` keeps the profile on the app's own data directory inside the
-Flatpak sandbox (`~/.var/app/ai.storyteller.wordcraft.nightly/data/wordcraft-nightly`), which
+Flatpak sandbox (`~/.var/app/com.gradespace.write.nightly/data/wordcraft-nightly`), which
 persists; the sandbox's home is discarded. Redirecting `XDG_*` alone is refused: the build's root
 validator derives the stable boundary from it, so the profile would sit inside it. The launcher
 passes an already-supplied Launcher form (`--launch-profile`, and `--version`/`-V`) straight

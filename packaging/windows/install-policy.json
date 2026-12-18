@@ -1,7 +1,7 @@
 {
   "id": "wordcraft",
-  "name": "WordCraft",
-  "upgradeCode": "075497F9-E861-45D0-9C7F-A74F8C34E6BA",
+  "name": "Gradespace Write",
+  "upgradeCode": "6E2B1C54-9A37-4D0E-B8F1-3C5A7D92E416",
   "sources": [
     "wordcraft.wxs"
   ],
@@ -25,24 +25,24 @@
     [
       "-1",
       "Software\\RegisteredApplications",
-      "WordCraft",
-      "Software\\WordCraft\\Capabilities"
+      "Gradespace Write",
+      "Software\\GradespaceWrite\\Capabilities"
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities",
+      "Software\\GradespaceWrite\\Capabilities",
       "ApplicationName",
-      "WordCraft"
+      "Gradespace Write"
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities",
+      "Software\\GradespaceWrite\\Capabilities",
       "ApplicationDescription",
       "Write and design documents; open and save Word files."
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities",
+      "Software\\GradespaceWrite\\Capabilities",
       "ApplicationIcon",
       "\"[#WordcraftExe]\",0"
     ],
@@ -50,7 +50,7 @@
       "-1",
       "Software\\Classes\\Applications\\wordcraft.exe",
       "FriendlyAppName",
-      "WordCraft"
+      "Gradespace Write"
     ],
     [
       "-1",
@@ -60,14 +60,14 @@
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.Document\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.Document\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.docx\\OpenWithProgids",
-      "WordCraft.Document",
+      "GradespaceWrite.Document",
       ""
     ],
     [
@@ -78,20 +78,20 @@
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities\\FileAssociations",
+      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
       ".docx",
-      "WordCraft.Document"
+      "GradespaceWrite.Document"
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.DocumentMacroEnabled\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.DocumentMacroEnabled\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.docm\\OpenWithProgids",
-      "WordCraft.DocumentMacroEnabled",
+      "GradespaceWrite.DocumentMacroEnabled",
       ""
     ],
     [
@@ -102,20 +102,20 @@
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities\\FileAssociations",
+      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
       ".docm",
-      "WordCraft.DocumentMacroEnabled"
+      "GradespaceWrite.DocumentMacroEnabled"
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.Template\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.Template\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.dotx\\OpenWithProgids",
-      "WordCraft.Template",
+      "GradespaceWrite.Template",
       ""
     ],
     [
@@ -126,20 +126,20 @@
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities\\FileAssociations",
+      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
       ".dotx",
-      "WordCraft.Template"
+      "GradespaceWrite.Template"
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.TemplateMacroEnabled\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.TemplateMacroEnabled\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.dotm\\OpenWithProgids",
-      "WordCraft.TemplateMacroEnabled",
+      "GradespaceWrite.TemplateMacroEnabled",
       ""
     ],
     [
@@ -150,20 +150,20 @@
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities\\FileAssociations",
+      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
       ".dotm",
-      "WordCraft.TemplateMacroEnabled"
+      "GradespaceWrite.TemplateMacroEnabled"
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.LegacyDocument\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.LegacyDocument\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.doc\\OpenWithProgids",
-      "WordCraft.LegacyDocument",
+      "GradespaceWrite.LegacyDocument",
       ""
     ],
     [
@@ -174,20 +174,20 @@
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities\\FileAssociations",
+      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
       ".doc",
-      "WordCraft.LegacyDocument"
+      "GradespaceWrite.LegacyDocument"
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.LegacyTemplate\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.LegacyTemplate\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.dot\\OpenWithProgids",
-      "WordCraft.LegacyTemplate",
+      "GradespaceWrite.LegacyTemplate",
       ""
     ],
     [
@@ -198,20 +198,20 @@
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities\\FileAssociations",
+      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
       ".dot",
-      "WordCraft.LegacyTemplate"
+      "GradespaceWrite.LegacyTemplate"
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.RichText\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.RichText\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.rtf\\OpenWithProgids",
-      "WordCraft.RichText",
+      "GradespaceWrite.RichText",
       ""
     ],
     [
@@ -222,20 +222,20 @@
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities\\FileAssociations",
+      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
       ".rtf",
-      "WordCraft.RichText"
+      "GradespaceWrite.RichText"
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.OpenDocumentText\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.OpenDocumentText\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.odt\\OpenWithProgids",
-      "WordCraft.OpenDocumentText",
+      "GradespaceWrite.OpenDocumentText",
       ""
     ],
     [
@@ -246,20 +246,20 @@
     ],
     [
       "-1",
-      "Software\\WordCraft\\Capabilities\\FileAssociations",
+      "Software\\GradespaceWrite\\Capabilities\\FileAssociations",
       ".odt",
-      "WordCraft.OpenDocumentText"
+      "GradespaceWrite.OpenDocumentText"
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.Markdown\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.Markdown\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.md\\OpenWithProgids",
-      "WordCraft.Markdown",
+      "GradespaceWrite.Markdown",
       ""
     ],
     [
@@ -270,14 +270,14 @@
     ],
     [
       "-1",
-      "Software\\Classes\\WordCraft.PlainText\\shell\\open\\command",
+      "Software\\Classes\\GradespaceWrite.PlainText\\shell\\open\\command",
       "",
       "\"[#WordcraftExe]\" \"%1\""
     ],
     [
       "-1",
       "Software\\Classes\\.txt\\OpenWithProgids",
-      "WordCraft.PlainText",
+      "GradespaceWrite.PlainText",
       ""
     ],
     [

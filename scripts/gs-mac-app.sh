@@ -4,9 +4,10 @@
 #   scripts/gs-mac-app.sh [OUT_DIR]      default OUT_DIR: dist/
 #
 # Needs the release binaries already built (cargo build --release -p wordcraft -p wordcraft-cli
-# -p wordcraft-convert). The app is ad-hoc signed, so it runs on the Mac that built it and nowhere
-# else. A build for other people's Macs is signed with the Developer ID certificate and notarised
-# (packaging/macos/package.sh); that step is not done here.
+# -p wordcraft-convert). By default the app is ad-hoc signed, so it runs on the Mac that built it
+# and nowhere else. Set GS_SIGN_IDENTITY="Developer ID Application: ..." to sign it with the
+# Developer ID certificate instead. Other Macs still warn until the app is also notarised, which
+# uploads it to Apple and is not done here.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$ROOT/dist}"
@@ -34,5 +35,17 @@ cp "$ROOT/assets/app-icon/wordcraft.icns" "$APP/Contents/Resources/GradespaceWri
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@BUILD_SHA@/$SHA/g" \
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
-codesign --force --deep --sign - "$APP" 2>/dev/null
+if [ -n "${GS_SIGN_IDENTITY:-}" ]; then
+  # Developer ID: hardened runtime and a secure timestamp on every program, inside out, as Apple's
+  # notary service requires. This signs only; notarising (the upload to Apple) is a separate step.
+  ENT="$ROOT/packaging/macos/entitlements.plist"
+  for exe in "$APP/Contents/MacOS/"*; do
+    [ "$exe" = "$APP/Contents/MacOS/Gradespace Write" ] && continue
+    codesign --force --options runtime --timestamp --entitlements "$ENT" --sign "$GS_SIGN_IDENTITY" "$exe"
+  done
+  codesign --force --options runtime --timestamp --entitlements "$ENT" --sign "$GS_SIGN_IDENTITY" "$APP"
+  codesign --verify --strict --deep "$APP"
+else
+  codesign --force --deep --sign - "$APP" 2>/dev/null
+fi
 echo "$APP"

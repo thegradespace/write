@@ -6,7 +6,7 @@
 //! `craft::platform::default_app::make_default`, which this file gives WordCraft's identity:
 //! - **Windows** doesn't let apps set defaults: it opens Settings › Default apps on WordCraft's
 //!   registered page, where the user picks WordCraft per type.
-//! - **Linux and BSD**: `xdg-mime default ai.storyteller.wordcraft.desktop <types>` for
+//! - **Linux and BSD**: `xdg-mime default com.gradespace.write.desktop <types>` for
 //!   [`WORD_MIME_TYPES`], which writes the user's `mimeapps.list`. Only when the desktop entry is
 //!   installed (deb, rpm, Flatpak; a bare AppImage has none), and not from inside the Flatpak
 //!   sandbox, which can't change the host's defaults.
@@ -19,7 +19,7 @@ use craft::platform::default_app::AppIdentity;
 
 /// The desktop entry the Linux packages install, and the Flatpak's app id.
 #[cfg(any(unix, windows, test))]
-const DESKTOP_ID: &str = "ai.storyteller.wordcraft.desktop";
+const DESKTOP_ID: &str = "com.gradespace.write.desktop";
 
 /// The types the button makes WordCraft the default for on Linux and BSD: Word documents and
 /// templates (also macro-enabled and legacy), RTF and ODT. The same set the Windows installer
@@ -58,7 +58,7 @@ mod tests {
     #[test]
     fn xdg_mime_sets_every_word_type_in_one_call() {
         let id = identity();
-        assert_eq!(id.desktop_id, "ai.storyteller.wordcraft.desktop");
+        assert_eq!(id.desktop_id, "com.gradespace.write.desktop");
         assert_eq!(id.registered_name, "Gradespace Write");
         for t in [
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -74,7 +74,7 @@ mod tests {
     /// Every type the button claims is one the desktop entry declares, or desktops ignore it.
     #[test]
     fn the_desktop_entry_declares_every_claimed_type() {
-        let entry = include_str!("../../../packaging/linux/ai.storyteller.wordcraft.desktop");
+        let entry = include_str!("../../../packaging/linux/com.gradespace.write.desktop");
         let declared: Vec<&str> =
             entry.lines().find_map(|l| l.strip_prefix("MimeType=")).map(|v| v.split(';').filter(|s| !s.is_empty()).collect()).unwrap_or_default();
         for t in WORD_MIME_TYPES {
@@ -86,7 +86,7 @@ mod tests {
     /// Declaring `text/plain` makes WordCraft a handler for every config, script and log on systems with no default set.
     #[test]
     fn the_desktop_entry_does_not_declare_plain_text() {
-        let entry = include_str!("../../../packaging/linux/ai.storyteller.wordcraft.desktop");
+        let entry = include_str!("../../../packaging/linux/com.gradespace.write.desktop");
         let declared: Vec<&str> =
             entry.lines().find_map(|l| l.strip_prefix("MimeType=")).map(|v| v.split(';').filter(|s| !s.is_empty()).collect()).unwrap_or_default();
         assert!(!declared.is_empty(), "MimeType= line not found");

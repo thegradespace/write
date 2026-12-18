@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The launcher inside the plain Nightly tar (packaging/linux/nightly-tar-launch.sh): craft-common-actions'
-# template rendered for WordCraft. Every argument follows the profile tokens, the profile root is the
+# template rendered for Gradespace Write. Every argument follows the profile tokens, the profile root is the
 # package identity under the XDG data home (or HOME), and a version query is asked in the Launcher's
 # own form so the GUI answers before any profile is read.
 set -euo pipefail
@@ -26,7 +26,7 @@ sha256sum "$HERE/nightly-tar-launch.sh" | cut -d' ' -f1 | grep -qx \
 
 home="$work/home with space"
 mkdir -p "$home"
-identity="ai.storyteller.wordcraft.nightly"
+identity="com.gradespace.write.nightly"
 
 expect() {
   local root="$1" actual
@@ -60,7 +60,7 @@ actual=$(env -i HOME="$home" XDG_DATA_HOME="$data" PATH="/usr/bin:/bin" "$work/t
 [ "$actual" = "$(printf '<%s>\n' --launch-profile nightly-v1 --profile-root "$data/$identity" -- x.docx)" ]
 [ ! -e "$data" ] || { echo "FAIL: the launcher created the profile folder" >&2; exit 1; }
 
-# The ArtCraft Launcher names its own profile and per-install root: the argv goes to the GUI unchanged.
+# The Gradespace Suite names its own profile and per-install root: the argv goes to the GUI unchanged.
 actual=$(env -i HOME="$home" PATH="/usr/bin:/bin" "$work/tar/wordcraft" \
   --launch-profile nightly-v1 --profile-root "$work/launcher profile with space" -- 'a.docx')
 [ "$actual" = "$(printf '<%s>\n' --launch-profile nightly-v1 --profile-root "$work/launcher profile with space" -- a.docx)" ]

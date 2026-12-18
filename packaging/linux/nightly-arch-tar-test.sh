@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate the staged Arch launcher without building or opening WordCraft.
+# Validate the staged Arch launcher without building or opening Gradespace Write.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -59,7 +59,7 @@ expect "$(printf '%s\n<%s>\n<%s>\n<%s>\n<%s>\n<%s>\n<%s>\n<%s>' "$prefix" \
   'doc with spaces.docx' '--other-name.docx'
 expect "$(printf '%s\n<%s>' "$prefix" --version)" --version
 expect "$(printf '%s\n<%s>' "$prefix" -V)" -V
-# The ArtCraft Launcher's form passes through untouched: wrapping it again would make its tokens
+# The Gradespace Suite's form passes through untouched: wrapping it again would make its tokens
 # file names and ignore the root it chose.
 root="$work/launcher profile with space"
 expect "$(printf '%s\n<%s>\n<%s>\n<%s>\n<%s>\n<%s>\n<%s>' "$prefix" \

@@ -6,10 +6,10 @@ dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 readonly dir
 target="$dir/wordcraft-bin"
 readonly target
-profile_root="${XDG_DATA_HOME:-$HOME/.local/share}/ai.storyteller.wordcraft.nightly"
+profile_root="${XDG_DATA_HOME:-$HOME/.local/share}/com.gradespace.write.nightly"
 readonly profile_root
 case "${1-}" in
-  # The ArtCraft Launcher passes its own profile and per-install root; the app validates the pair.
+  # The Gradespace Suite passes its own profile and per-install root; the app validates the pair.
   --launch-profile) exec "$target" "$@" ;;
   --version | -V) exec "$target" --launch-profile nightly-v1 --profile-root "$profile_root" --version ;;
 esac
