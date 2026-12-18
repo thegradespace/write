@@ -1,0 +1,27 @@
+[package]
+name = "wordcraft-assistant"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gradespace Write assistant: Assist and Coach requests to Claude or OpenAI with the user's own key"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Nothing here reaches the network in a browser build: the clients and the keychain are native only.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Anthropic's official client for the Claude API. Async, so `live` drives it on a small runtime.
+anthropic = "0.3"
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+# OpenAI's chat completions over HTTPS. Same client and TLS settings as the updater already uses.
+ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "_ring", "gzip", "platform-verifier", "json"] }
+# The macOS Keychain, Windows Credential Manager and the Secret Service behind one API.
+keyring = "4.2"
+keyring-core = "1"
+
+[dev-dependencies]
+tempfile = "3"
