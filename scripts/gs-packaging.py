@@ -45,6 +45,8 @@ PACKAGING = [
     ("https://github.com/storytold/wordcraft", SOURCE),
     ("storytold/wordcraft", "thegradespace/write"),
     ("${GITHUB_ACTOR:-storytold}", "${GITHUB_ACTOR:-thegradespace}"),
+    ("<wordcraft@storyteller.ai>", "<support@thegradespace.com>"),
+    (r"ai\.storyteller\.wordcraft", r"com\.gradespace\.write"),
     ("ArtCraft Launcher", "Gradespace Suite"),
     ("WordCraft Nightly", "Gradespace Write Nightly"),
 ]
@@ -58,7 +60,7 @@ PACKAGING_RE = [
 
 PACKAGING_DIRS = ("packaging/windows/", "packaging/linux/")
 # storytold/craft-* are upstream's own libraries, which we still fetch from them.
-LEFT = re.compile(r"WordCraft|ArtCraft|artcraft|storytold(?!/craft-)|Learning Machines|ai\.storyteller|" + OLD_UPGRADE)
+LEFT = re.compile(r"WordCraft|ArtCraft|artcraft|storytold(?!/craft-)|Learning Machines|ai\.storyteller|storyteller\.ai|ai\\\.storyteller|" + OLD_UPGRADE)
 
 
 def tracked() -> list[str]:
