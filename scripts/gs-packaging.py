@@ -37,6 +37,11 @@ EVERYWHERE = [
 
 # Applied only under packaging/windows and packaging/linux, in this order.
 PACKAGING = [
+    # Components: our own GUIDs, made once. The files they stand for live in our folder, not
+    # upstream's, and Windows counts a component's users by GUID across every installed product,
+    # so sharing upstream's would let one uninstall break the other. Never change them after a release.
+    ("855DCEC6-9285-444F-9382-9654B83B34F6", "600C5335-63C9-494D-9BDE-C299185D64DD"),
+    ("EFF89E6A-F9B8-49F9-B3AE-E243347484B4", "D89264E1-035D-4284-A04C-4B555FB722C3"),
     (OLD_UPGRADE, NEW_UPGRADE),
     ("Learning Machines LLC", "Gradespace Ltd"),
     ("https://getartcraft.com/apps/wordcraft", SOURCE),
