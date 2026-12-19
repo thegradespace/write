@@ -1089,6 +1089,29 @@ fn the_carry_on_card_shows_only_with_recent_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Home's Recent rows name a file's folder by its last folders, not its whole path, and Delete on a row takes the
+/// file off the list.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn home_recent_rows_show_a_short_folder() {
+    use egui_kittest::kittest::NodeT as _;
+    let (dir, file) = recent_fixture("short-folder");
+    let folder = dir.file_name().and_then(|n| n.to_str()).expect("the fixture folder has a name").to_owned();
+    let mut a = new_app();
+    a.ui.recent = vec![file.to_string_lossy().into_owned(), "/tmp/beta.docx".into()];
+    let mut h = file_page(a, "home");
+    let labels: Vec<String> = h.query_all_by_label_contains("Trip letter.txt").filter_map(|node| node.accesskit_node().label()).collect();
+    let label = labels.iter().find(|l| l.contains(&folder)).unwrap_or_else(|| panic!("no row names the file and its folder: {labels:?}"));
+    assert!(!label.contains(&dir.to_string_lossy().into_owned()), "not the whole path: {label:?}");
+    recent_row(&h, "beta.docx").expect("beta's row shows").focus();
+    h.run_steps(2);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(4);
+    assert_eq!(h.state().ui.recent, [file.to_string_lossy().into_owned()], "Delete takes its own row");
+    drop(h);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Home's "Write in your own hand" card shows only when the user has a handwriting font; its link starts a blank
 /// document whose body font is that handwriting.
 #[test]

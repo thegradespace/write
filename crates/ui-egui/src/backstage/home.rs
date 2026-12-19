@@ -3,16 +3,23 @@
 
 use std::cell::Cell;
 
+use craft::behavior::{IconId, keyed};
 use craft::i18n::AgeStyle;
 use craft::theme::Variant;
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
 use craft::ui::buttons::link::Link;
-use craft::ui::contract::{Gap, LeastWidth, Pad, Props as _, Show as _, ShowContainer as _, clicked};
+use craft::ui::contract::{
+    ActivateOn, CollectionEvent, Entry, Gap, LeastWidth, Pad, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+    clicked,
+};
 use craft::ui::display::{Icon, Shade, Text};
 use craft::ui::layout::RowAlign;
 use craft::ui::layout_components::{Row, Stack};
-use craft::ui::shell::{RecentFile, RecentList, RecentRows, StartAction, Template};
+use craft::ui::list::{List, ListRow, RowEvent, TrailingFace, TrailingPart};
+use craft::ui::menu::Menu;
+use craft::ui::primitives::IconSpec;
+use craft::ui::shell::{RecentFile, RecentList, StartAction, Template};
 use craft::ui::style::{SurfaceKind, TypeRole, rgba_color};
 use egui::Ui;
 use serde_json::json;
@@ -78,6 +85,8 @@ pub(crate) struct HomeFacts {
     pub(crate) handwriting: Option<Option<String>>,
     /// The recent paths the times were read for, and each one's last change in seconds since the Unix epoch.
     pub(crate) modified: Option<(Vec<String>, Vec<Option<i64>>)>,
+    /// The recent row whose menu is open, from its right-click until the menu closes.
+    pub(crate) menu_row: Option<std::path::PathBuf>,
 }
 
 /// The family of the first handwriting that has fonts, from `handwriting.list`.
@@ -111,12 +120,36 @@ fn read_facts(app: &mut WordApp) {
     }
 }
 
-/// The folder a file is in, as Home shows it: its last two folders, the nearer last ("Documents › School").
+/// The folder a file is in, as Home shows it: its last two folders, the nearer last ("Documents › School"). A folder
+/// in the home folder is named from there ("Desktop", "Documents › School"), so the user's own folder name never
+/// stands in for it.
 fn short_folder(path: &str) -> String {
-    let parent = std::path::Path::new(path).parent();
-    let names: Vec<String> =
-        parent.into_iter().flat_map(|p| p.components().rev().take(2)).filter_map(|c| c.as_os_str().to_str().map(str::to_owned)).collect();
-    names.into_iter().rev().filter(|n| n != "/" && !n.is_empty()).collect::<Vec<_>>().join(" › ")
+    short_folder_under(path, home_folder().as_deref())
+}
+
+/// The user's home folder; `None` on the web, or where the system names none.
+fn home_folder() -> Option<std::path::PathBuf> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).filter(|home| !home.is_empty()).map(std::path::PathBuf::from)
+    }
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
+/// [`short_folder`] with `home` as the home folder.
+fn short_folder_under(path: &str, home: Option<&std::path::Path>) -> String {
+    let Some(parent) = std::path::Path::new(path).parent() else { return String::new() };
+    let named = |p: &std::path::Path| -> Vec<String> {
+        p.components().filter(|c| matches!(c, std::path::Component::Normal(_))).filter_map(|c| c.as_os_str().to_str().map(str::to_owned)).collect()
+    };
+    let names = match home.and_then(|home| parent.strip_prefix(home).ok()) {
+        Some(inside) if inside.as_os_str().is_empty() => return tl!("Home folder").to_owned(),
+        Some(inside) => named(inside),
+        None => named(parent),
+    };
+    let from = names.len().saturating_sub(2);
+    names[from..].join(" › ")
 }
 
 /// The stack of a card: the panel surface, padded; `least` gives it a width, else it fills the row.
@@ -256,17 +289,12 @@ pub(super) fn home(ui: &mut Ui, app: &mut WordApp) {
         start.extend(chosen.into_iter().map(StartAction::UseTemplate));
         run_actions(app, start);
         let mut actions = Vec::new();
+        let shown = app.ui.recent_shown();
+        let mut menu_row = app.backstage_state.home.menu_row.take();
         card(ui, "home-recent", None, |ui, _| {
-            let list = RecentList::new(&recent)
-                .heading(label("Recent"))
-                .heading_sections()
-                .rows(RecentRows::Inline)
-                .now(now)
-                .max_recent(app.ui.recent_shown())
-                .empty(label("Files you open show here."))
-                .show(ui);
-            actions = list.actions;
+            actions = recent_rows(ui, &recent[..shown.min(recent.len())], now, &mut menu_row);
         });
+        app.backstage_state.home.menu_row = menu_row;
         run_actions(app, actions);
     });
     if open_last.get()
@@ -279,6 +307,76 @@ pub(super) fn home(ui: &mut Ui, app: &mut WordApp) {
     {
         start_handwritten_page(app, &family);
     }
+}
+
+/// The remove button of a recent row.
+const REMOVE: TrailingPart = TrailingPart::new(0);
+
+/// The context menu's entries on a recent row.
+const MENU_OPEN: u8 = 0;
+const MENU_REMOVE: u8 = 1;
+const MENU_CLEAR: u8 = 2;
+
+/// Home's recent files, one line each: the file's icon, its name, its short folder ([`short_folder`]) after it and
+/// its age at the end, with the full path as the row's tooltip. A click opens a file; the row's remove button, the
+/// Delete key and its menu take it off the list. The framework's recent list names each folder by its whole path,
+/// which crowds the line, so Home draws its own rows.
+fn recent_rows(ui: &mut Ui, files: &[RecentFile], now: Option<i64>, menu_row: &mut Option<std::path::PathBuf>) -> Vec<StartAction> {
+    subheading(ui, "Recent");
+    if files.is_empty() {
+        let _ = Text::new(label("Files you open show here.")).shade(Shade::Muted).show(ui);
+        return Vec::new();
+    }
+    let env = craft::ui::runtime::env::Env::of(ui);
+    let age = |file: &RecentFile| Some(env.relative_age(now?.saturating_sub(file.opened?).max(0).unsigned_abs(), AgeStyle::Long));
+    let file_of = |path: &std::path::PathBuf| files.iter().find(|file| &file.path == path);
+    let source = keyed(files, |file: &RecentFile| file.path.clone()).with_text(|file| std::borrow::Cow::Borrowed(file.name.as_str()));
+    let out = List::<std::path::PathBuf>::new(label("Recent"))
+        .id_salt("home-recent-rows")
+        .select(SelectMode::Single)
+        .deletable(true)
+        .activate(ActivateOn::Click)
+        .sizing(Sizing::FillWidth)
+        .natural_height(true)
+        .show_items(ui, &source, &mut |path, _| {
+            let Some(file) = file_of(path) else { return ListRow::new(String::new()) };
+            let remove = tl!("Remove {name} from the list").replace("{name}", &file.name);
+            let row = ListRow::new(file.name.clone())
+                .detail(short_folder(&file.path.to_string_lossy()))
+                .detail_after()
+                .tooltip(file.path.display().to_string())
+                .icon(IconSpec::svg(IconId::new("file")))
+                .trailing_part_revealed(REMOVE, TrailingFace::Icon(IconSpec::svg(IconId::new("close"))), remove);
+            match age(file) {
+                Some(age) => row.trailing(age),
+                None => row,
+            }
+        });
+    let mut actions = Vec::new();
+    for event in out.events {
+        match event {
+            CollectionEvent::Activate(path) => actions.push(StartAction::OpenRecent(path)),
+            CollectionEvent::Delete(paths) => actions.extend(paths.into_iter().map(StartAction::RemoveRecent)),
+            CollectionEvent::Item(path, RowEvent::Trailing { part, .. }) if part == REMOVE => actions.push(StartAction::RemoveRecent(path)),
+            CollectionEvent::ContextMenu(request) => *menu_row = Some(request.key),
+            _ => {}
+        }
+    }
+    if let Some(path) = menu_row.clone() {
+        let entries =
+            [Entry::new(MENU_OPEN, tl!("Open")), Entry::new(MENU_REMOVE, tl!("Remove from List")), Entry::new(MENU_CLEAR, tl!("Clear Recent Files"))];
+        let menu = Menu::context(tl!("Recent file"), &out.response).pick(ui, &entries);
+        match menu.picked {
+            Some(MENU_OPEN) => actions.push(StartAction::OpenRecent(path)),
+            Some(MENU_REMOVE) => actions.push(StartAction::RemoveRecent(path)),
+            Some(MENU_CLEAR) => actions.push(StartAction::ClearRecent),
+            _ => {}
+        }
+        if menu.closed.is_some() {
+            *menu_row = None;
+        }
+    }
+    actions
 }
 
 /// Open: Browse for a file, then the recent documents.
@@ -308,4 +406,23 @@ pub(super) fn open(ui: &mut Ui, app: &mut WordApp) {
     let recent = recent_files(app);
     let out = RecentList::new(&recent).max_recent(app.ui.recent_shown()).empty(label("Documents you open will show up here.")).show(ui);
     run_actions(app, out.actions);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_folder_under;
+    use std::path::Path;
+
+    /// A recent file's folder is its last two folders, named from the home folder when it is inside it, never the
+    /// whole path.
+    #[test]
+    fn a_recent_folder_is_short() {
+        let home = Some(Path::new("/Users/sam"));
+        assert_eq!(short_folder_under("/Users/sam/Desktop/notes.docx", home), "Desktop");
+        assert_eq!(short_folder_under("/Users/sam/Documents/School/Term 2/essay.docx", home), "School › Term 2");
+        assert_eq!(short_folder_under("/Users/sam/Documents/essay.docx", home), "Documents");
+        assert_eq!(short_folder_under("/Volumes/Work/Clients/Acme/brief.docx", home), "Clients › Acme");
+        assert_eq!(short_folder_under("/tmp/alpha.docx", home), "tmp");
+        assert!(!short_folder_under("/Users/sam/essay.docx", home).contains("sam"), "the home folder is not named by the user's name");
+    }
 }
