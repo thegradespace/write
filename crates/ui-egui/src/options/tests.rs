@@ -214,14 +214,14 @@ fn autosave_option_reflects_document_opt_out_and_reenables_on_tick() {
 
     let box_label = "AutoSave documents you have saved in Gradespace Write";
     assert_eq!(
-        h.get_by_role_and_label(egui::accesskit::Role::CheckBox, box_label).accesskit_node().toggled(),
+        h.get_by_role_and_label(egui::accesskit::Role::Switch, box_label).accesskit_node().toggled(),
         Some(egui::accesskit::Toggled::False),
         "Options must show unticked while the active document's own switch is off"
     );
-    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, box_label).click();
+    h.get_by_role_and_label(egui::accesskit::Role::Switch, box_label).click();
     options_frames(&mut h, 3);
     assert_eq!(
-        h.get_by_role_and_label(egui::accesskit::Role::CheckBox, box_label).accesskit_node().toggled(),
+        h.get_by_role_and_label(egui::accesskit::Role::Switch, box_label).accesskit_node().toggled(),
         Some(egui::accesskit::Toggled::True),
         "ticking re-enables AutoSave for the active document"
     );
@@ -732,7 +732,8 @@ fn folder_settings_have_apply_and_clear() {
     ] {
         let mut a = app();
         a.run("ui.backstage", json!({"value": true, "page": "options", "pane": pane})).unwrap();
-        let mut h = crate::test_harness::builder().build_ui_state(
+        // A window tall enough to show the File locations card without scrolling: the click lands where the button is.
+        let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
             |ui, app: &mut WordApp| {
                 let ctx = ui.ctx().clone();
                 app.logic(&ctx);
@@ -787,4 +788,90 @@ fn empty_initials_box_paints_the_default_initials() {
         texts
     };
     assert!(shown().iter().any(|t| t == "ZQ"), "empty box paints the default initials");
+}
+
+/// A harness over the app showing File › Options on `pane`, `theme` applied.
+fn pane_harness(pane: &str, theme: &str) -> egui_kittest::Harness<'static, WordApp> {
+    let mut a = app();
+    a.run("ui.theme", json!({"value": theme})).unwrap();
+    a.run("ui.backstage", json!({"value": true, "page": "options", "pane": pane})).unwrap();
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    options_frames(&mut h, 4);
+    h
+}
+
+/// Design A: an on/off setting is a switch, and turning it reaches the setting through the model's `set`.
+#[test]
+fn a_switch_turns_a_boolean_setting() {
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = pane_harness("advanced", "light");
+    let before = h.state().session.prefs.typing_replaces_selection;
+    let label = "Typing replaces selected text";
+    let shown = |h: &egui_kittest::Harness<'static, WordApp>| h.get_by_role_and_label(Role::Switch, label).accesskit_node().toggled();
+    assert_eq!(shown(&h), Some(if before { Toggled::True } else { Toggled::False }));
+    h.get_by_role_and_label(Role::Switch, label).click();
+    options_frames(&mut h, 3);
+    assert_eq!(h.state().session.prefs.typing_replaces_selection, !before, "the switch changed the setting");
+    assert_eq!(shown(&h), Some(if before { Toggled::False } else { Toggled::True }), "and shows it");
+    assert!(h.query_by_role_and_label(Role::CheckBox, label).is_none(), "no check box for an on/off row");
+}
+
+/// The search field filters the page list and the rows of the page shown.
+#[test]
+fn search_filters_the_page_list_and_the_rows() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    let mut h = pane_harness("general", "light");
+    assert!(h.query_by_role_and_label(Role::ListItem, "Display").is_some(), "every page is listed before a search");
+    h.get_by_role_and_label(Role::TextInput, "Search settings").focus();
+    options_frames(&mut h, 2);
+    h.get_by_role_and_label(Role::TextInput, "Search settings").type_text("scroll");
+    options_frames(&mut h, 4);
+    assert!(h.query_by_role_and_label(Role::ListItem, "Advanced").is_some(), "the page with scrolling settings is listed");
+    for gone in ["Display", "Proofing", "Save", "Language"] {
+        assert!(h.query_by_role_and_label(Role::ListItem, gone).is_none(), "{gone} has nothing about scrolling");
+    }
+    h.get_by_role_and_label(Role::ListItem, "Advanced").click();
+    options_frames(&mut h, 3);
+    assert!(h.query_all_by_label("Mouse wheel scroll speed:").count() > 0, "the matching row shows");
+    assert_eq!(h.query_all_by_label("Typing replaces selected text").count(), 0, "a row that does not match is hidden");
+    assert!(h.query_by_label("Reset this page").is_none(), "no Reset while searching");
+}
+
+/// Reset this page puts the shown page's settings back through the model's `reset_page`.
+#[test]
+fn reset_this_page_resets_the_page() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = pane_harness("advanced", "light");
+    let default = wordcraft_engine::Prefs::default().typing_replaces_selection;
+    h.state_mut().run("file.options", json!({"typingReplacesSelection": !default})).unwrap();
+    h.state_mut().run("ui.scrollSpeed", json!({"value": "fast"})).unwrap();
+    options_frames(&mut h, 3);
+    assert_eq!(h.state().session.prefs.typing_replaces_selection, !default);
+    h.get_by_label("Reset this page").click();
+    options_frames(&mut h, 3);
+    assert_eq!(h.state().session.prefs.typing_replaces_selection, default, "the Editing row is back to its default");
+    assert_eq!(h.state().ui.scroll_speed, crate::scroll::ScrollSpeed::default(), "and the Scrolling row");
+}
+
+/// Every page draws in the light and the dark theme without a panic, with its title and the page list.
+#[test]
+fn every_page_renders_in_light_and_dark() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    for theme in ["light", "dark"] {
+        for pane in wordcraft_engine::cmd::options::PANES {
+            let h = pane_harness(pane, theme);
+            assert!(h.query_by_role_and_label(Role::ListItem, "General").is_some(), "{pane} in {theme}: the page list");
+            assert!(h.query_all_by_label("Options").count() >= 2, "{pane} in {theme}: the title beside the rail's Options");
+        }
+    }
 }

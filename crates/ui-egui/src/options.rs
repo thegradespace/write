@@ -1,6 +1,6 @@
 //! File › Options (#485): a page list on the left (General, Display, Proofing, Save, Language,
-//! Accessibility, Advanced, Agents), the chosen page's settings on the right, shown through the
-//! framework's `PreferencesPage`. Only settings WordCraft carries out are shown. Every row applies
+//! Accessibility, Advanced, Agents, Assistant), the chosen page's settings on the right, drawn as
+//! settings in cards ([`cards`]) over the framework's preferences model. Only settings WordCraft carries out are shown. Every row applies
 //! at once through the command agents use (`file.options` and the `ui.*`/`view.*` commands), so a
 //! setting an agent changes and the same setting changed here take one path. Settings the app keeps
 //! outside the engine are written directly by [`OptionsModel::set`].
@@ -14,7 +14,7 @@ use craft::ui::form::{FieldDecimals, SliderField, SliderFieldLayout};
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::list::{List, ListRow};
 use craft::ui::notices::{Notice, NoticeLayout};
-use craft::ui::patterns::preferences::{GroupSpec, PageSpec, PrefValue, PreferencesModel, PreferencesPage, RowKind, RowSpec};
+use craft::ui::patterns::preferences::{GroupSpec, PageSpec, PrefValue, PreferencesModel, RowKind, RowSpec};
 use craft::ui::runtime::env::{LengthUnits, UnitKind, Units};
 use craft::ui::runtime::memory::Remember;
 #[cfg(not(target_arch = "wasm32"))]
@@ -511,6 +511,8 @@ impl PreferencesModel for OptionsModel<'_> {
                     Some(tl!("Interface language")),
                     vec![
                         RowSpec::new("language.interface", tl!("Interface language:"), RowKind::choice(&app.ui.language, owned(&s.languages)))
+                            // A list that grows with the interface's languages: a drop-down even while it is short.
+                            .pills(false)
                             .help(tl!("Automatic follows your system's language. Menus and commands change; your documents don't.")),
                     ],
                 ),
@@ -1088,10 +1090,50 @@ fn default_app_row(_app: &mut WordApp, _ui: &mut Ui) -> bool {
     false
 }
 
-/// The Options page.
+impl cards::CardsHost for OptionsModel<'_> {
+    fn page_icon(&self, id: &str) -> &'static str {
+        match id {
+            "general" => "properties",
+            "display" => "printLayout",
+            "proofing" => "spelling",
+            "save" => "save",
+            "language" => "language",
+            "accessibility" => "accessibility",
+            "advanced" => "docPrefs",
+            "agents" => "robot",
+            "assistant" => "comment",
+            _ => "options",
+        }
+    }
+
+    fn page_description(&self, id: &str) -> Option<&'static str> {
+        Some(match id {
+            "general" => tl!("Theme, size, start-up and the name on your comments."),
+            "display" => tl!("Formatting marks, rulers, the status bar and printing."),
+            "proofing" => tl!("AutoCorrect, spelling and your custom dictionary."),
+            "save" => tl!("AutoSave, privacy and where files are saved."),
+            "language" => tl!("The interface language, proofing languages and dictionaries."),
+            "accessibility" => tl!("Animation effects and Read Aloud."),
+            "advanced" => tl!("Editing, display, file locations and scrolling."),
+            "agents" => tl!("Let scripts and AI agents use this app's commands."),
+            "assistant" => tl!("Who answers in the Assistant pane, and your keys."),
+            _ => return None,
+        })
+    }
+
+    fn custom_look(&self, key: &str) -> cards::RowLook {
+        match key {
+            // Lists and text that is the row's value take the card's width under their label.
+            "proofing.customDictionary" | "language.proofingLanguage" | "language.yourLanguages" | "language.dictionaryFiles" => {
+                cards::RowLook::Block
+            }
+            _ => cards::RowLook::Inline,
+        }
+    }
+}
+
+/// The Options page: settings in cards, beside a column with the search field and the page list.
 pub fn page(app: &mut WordApp, ui: &mut Ui) {
-    // The page title, as the other File pages' (production's 26 pt semibold).
-    Text::new(tl!("Options")).role(TypeRole::Display).show(ui);
     let current = if PANES.contains(&app.ui.options_pane.as_str()) { app.ui.options_pane.clone() } else { "general".to_string() };
     let native = ui.ctx().native_pixels_per_point().unwrap_or(1.0);
     let motion_full = app.resolved_root().motion == MotionMode::Full;
@@ -1101,13 +1143,15 @@ pub fn page(app: &mut WordApp, ui: &mut Ui) {
     state.selected = current;
     {
         let mut model = OptionsModel::new(app, native, motion_full);
-        PreferencesPage::new(Bind::bound(&mut state)).show(ui, &mut model);
+        cards::show(ui, &mut state, &mut model);
     }
     if PANES.contains(&state.selected.as_str()) {
         app.ui.options_pane = state.selected.clone();
     }
     app.options_state = state;
 }
+
+mod cards;
 
 #[cfg(test)]
 mod tests;

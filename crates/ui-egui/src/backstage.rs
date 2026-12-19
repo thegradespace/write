@@ -208,13 +208,18 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
     let print = current == "print";
     // Stacked rows' spacing between a page's controls, as production's (Browse… over Browse in WordCraft…). The page
     // stands on the window's background, a page's margin off the window and the rail.
-    let mut body = Stack::new().fill().pad(Pad::Page).gap(Gap::Stack).surface(SurfaceKind::Background);
+    // Options lays out its own column and cards from the rail's edge, and scrolls them itself.
+    let options = current == "options";
+    let mut body = Stack::new().fill().surface(SurfaceKind::Background);
+    if !options {
+        body = body.pad(Pad::Page).gap(Gap::Stack);
+    }
     // The Print page fills the pane and scrolls its settings and its preview itself (#1156).
-    if !print {
+    if !print && !options {
         body = body.scroll(Scroll::vertical());
     }
     let _ = body.show_at_taking_room(ui, page_rect, |ui, _| {
-        ui.add_space(page_band);
+        ui.add_space(if options { band } else { page_band });
         page_body(ui, app, &current);
     });
     if choice.back.get() {
