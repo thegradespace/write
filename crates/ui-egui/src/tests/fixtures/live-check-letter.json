@@ -1,0 +1,32 @@
+[
+  {
+    "kind": "spelling",
+    "original": "definately",
+    "replacement": "definitely",
+    "why": "Correct spelling is \"definitely\"."
+  },
+  {
+    "kind": "grammar",
+    "original": "Their going to be",
+    "replacement": "There are going to be",
+    "why": "\"Their\" is possessive; this sentence needs \"There are\"."
+  },
+  {
+    "kind": "grammar",
+    "original": "survey shows",
+    "replacement": "survey show",
+    "why": "The subject \"results\" is plural, so the verb should be \"show\"."
+  },
+  {
+    "kind": "clearer",
+    "original": "I wanted to say, because it is something that I have been thinking about for a while now and I think it matters, that if there is any way that we could organise some help with the parking, which last year was a problem for a lot of the older visitors who had to walk quite a long way from the field at the back, that would be very helpful to everyone who is coming.",
+    "replacement": "I would also like to ask whether we could organise some help with parking. Last year, many older visitors had to walk quite a long way from the field at the back. Help with parking would make the day easier for everyone who is coming.",
+    "why": "Splitting the long sentence makes the request much easier to follow."
+  },
+  {
+    "kind": "spelling",
+    "original": "recieving",
+    "replacement": "receiving",
+    "why": "Correct spelling is \"receiving\"."
+  }
+]

@@ -1,0 +1,5 @@
+[
+  {"kind": "grammar", "original": "Its a beautiful morning", "replacement": "It's a beautiful morning", "why": "\"It's\" is the contraction of \"it is\"; \"its\" is possessive."},
+  {"kind": "spelling", "original": "recieved", "replacement": "received", "why": "The correct spelling is \"received\"."},
+  {"kind": "grammar", "original": "the box were already", "replacement": "the box was already", "why": "The singular subject \"box\" takes \"was\"."}
+]

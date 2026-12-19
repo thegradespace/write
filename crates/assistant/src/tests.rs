@@ -138,10 +138,19 @@ fn every_coach_prompt_forbids_writing_for_the_writer_and_no_assist_prompt_does()
 #[test]
 fn the_tone_changes_the_wording_instruction_only() {
     let system = |tone| prompt::build(&request(Task::Feedback(tone))).system;
-    let (calm, harsh) = (system(Tone::Calm), system(Tone::Harsh));
+    let (calm, balanced, harsh) = (system(Tone::Calm), system(Tone::Balanced), system(Tone::Harsh));
     assert_ne!(calm, harsh);
     assert!(calm.contains("gently") && harsh.contains("bluntly"));
-    assert!(calm.contains("Name the same problems") && harsh.contains("Name the same problems"));
+    // Live, the tone line sat in the middle of the instructions and Harsh picked other problems
+    // than Calm. Now the choice comes first, the same words in every tone, and the tone is last.
+    for prompt in [&calm, &balanced, &harsh] {
+        assert!(prompt.contains(prompt::FEEDBACK_CHOICE));
+        assert!(prompt.contains("never which problems you choose or their order"));
+        assert!(prompt.find(prompt::FEEDBACK_CHOICE) < prompt.find("Tone: "));
+    }
+    let without_tone = |p: &str| p[..p.find("Tone: ").unwrap()].to_owned();
+    assert_eq!(without_tone(&calm), without_tone(&harsh));
+    assert_eq!(without_tone(&calm), without_tone(&balanced));
 }
 
 #[test]
@@ -193,7 +202,7 @@ fn openai_replies_and_statuses_map_to_the_typed_errors() {
     let refused = serde_json::json!({"choices": [{"finish_reason": "stop", "message": {"content": null, "refusal": "No."}}]});
     assert_eq!(openai_text(&refused), Err(Error::Refused));
     let cut = serde_json::json!({"choices": [{"finish_reason": "length", "message": {"content": "Hel"}}]});
-    assert!(matches!(openai_text(&cut), Err(Error::BadReply(_))));
+    assert_eq!(openai_text(&cut), Err(Error::CutOff));
     assert!(matches!(openai_text(&serde_json::json!({})), Err(Error::BadReply(_))));
 }
 
@@ -235,4 +244,100 @@ fn a_key_round_trips_through_the_keychain() {
     keys::remove(provider).unwrap();
     assert_eq!(keys::read(provider).unwrap(), None);
     keys::remove(provider).unwrap();
+}
+
+// Fixes from the live check of 2026-12-19. Each test is a reply shaped like a real one that went
+// wrong, or a rule the prompt now carries; none of them reaches a network.
+
+const DRAFT: &str = "So the project started in January and we have three people on it at first then it grows to six by March and nobody really knew who was in charge which caused problems. The budget was also a issue, we spend most of it on the first phase.";
+
+fn check(text: &str, reply: &str) -> Vec<crate::Suggestion> {
+    let request = Request { task: Task::Check, text: text.to_owned() };
+    let Ok(Outcome::Suggestions(found)) = crate::reply::parse(&request, reply) else { panic!("not suggestions") };
+    found
+}
+
+#[test]
+fn overlapping_suggestions_keep_only_the_first() {
+    // Live, Check gave both of these for the same words; accepting one made the other fail.
+    let reply = r#"[{"kind":"grammar","original":"a issue","replacement":"an issue","why":"Vowel sound."},
+{"kind":"grammar","original":"was also a issue, we spend most","replacement":"was also a issue; we spent most","why":"Splice."},
+{"kind":"grammar","original":"we spend most","replacement":"we spent most","why":"Tense."},
+{"kind":"spelling","original":"a issue","replacement":"an issue","why":"Again."}]"#;
+    let found = check(DRAFT, reply);
+    assert_eq!(found.iter().map(|s| s.original.as_str()).collect::<Vec<_>>(), ["a issue", "we spend most"]);
+}
+
+#[test]
+fn a_replacement_that_starts_a_new_sentence_takes_the_space_before_it() {
+    // Live: {"original": "and nobody really knew", "replacement": ". Nobody really knew"} would
+    // have left "March . Nobody".
+    let reply = r#"[{"kind":"clearer","original":"and nobody really knew","replacement":". Nobody really knew","why":"Run-on."}]"#;
+    let found = check(DRAFT, reply);
+    assert_eq!(found[0].original, " and nobody really knew");
+    assert!(DRAFT.replacen(&found[0].original, &found[0].replacement, 1).contains("by March. Nobody really knew"));
+    // A replacement that starts with a word is left alone.
+    let found = check(DRAFT, r#"[{"kind":"grammar","original":"we have three","replacement":"we had three","why":"Tense."}]"#);
+    assert_eq!(found[0].original, "we have three");
+}
+
+#[test]
+fn a_text_with_curly_apostrophes_gets_curly_apostrophes_back() {
+    // Live, the tricky sample used ‘ ’ and “ ”, and Check suggested "It's" with a straight one.
+    let text = "\u{201c}Its a beautiful morning,\u{201d} she said \u{2014} the label read \u{2018}Fragile\u{2019}.";
+    let reply = r#"[{"kind":"grammar","original":"Its a beautiful","replacement":"It's a beautiful","why":"Contraction."}]"#;
+    assert_eq!(check(text, reply)[0].replacement, "It\u{2019}s a beautiful");
+    // A text that already uses straight apostrophes keeps them.
+    let text = "Its a beautiful morning, isn't it?";
+    assert_eq!(check(text, reply)[0].replacement, "It's a beautiful");
+    // Quotation marks are not apostrophes and are left as they came.
+    let text = "Its a beautiful \u{2018}day\u{2019}.";
+    let reply = r#"[{"kind":"grammar","original":"Its a","replacement":"'It's' a","why":"x"}]"#;
+    assert_eq!(check(text, reply)[0].replacement, "'It\u{2019}s' a");
+}
+
+#[test]
+fn the_check_prompt_asks_for_short_separate_spans_that_fit() {
+    let system = prompt::build(&request(Task::Check)).system;
+    assert!(system.contains(prompt::CHECK_SPANS));
+    assert!(system.contains("must not overlap") && system.contains("curly or straight") && system.contains("no code fence"));
+}
+
+#[test]
+fn a_write_up_keeps_to_the_length_asked_for() {
+    // Live, "a two-line reply" came back as a five-line letter with a greeting and a signature.
+    let system = prompt::build(&request(Task::WriteUp("a two-line reply".to_owned()))).system;
+    assert!(system.contains("Keep to any length or form the writer names"));
+    assert!(system.contains("no greeting or signature unless the writer asks"));
+}
+
+#[test]
+fn grow_asks_short_open_questions_without_offering_answers() {
+    // Live, each question listed possible answers ("family, longtime customers, or strangers"),
+    // which does the writer's thinking for them, and ran to 23 to 36 words.
+    let system = prompt::build(&request(Task::Grow { answers: Vec::new() })).system;
+    assert!(system.contains("at most twenty words"));
+    assert!(system.contains("Do not offer options, examples or possible answers"));
+    assert!(system.contains(COACH_RULE));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_refusal_and_a_cut_off_reply_map_to_their_own_errors() {
+    use crate::live::{checked, exchange_from_json};
+    let reply = |stop: &str| {
+        format!(
+            r#"{{"id":"msg_test","type":"message","role":"assistant","model":"claude-opus-5-5","content":[{{"type":"text","text":"[]"}}],"stop_reason":"{stop}","stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":3}}}}"#
+        )
+    };
+    let refused = exchange_from_json(&reply("refusal")).unwrap();
+    assert_eq!((refused.stop_reason.as_str(), refused.input_tokens, refused.output_tokens), ("refusal", 12, 3));
+    assert_eq!(checked(refused), Err(Error::Refused));
+    assert_eq!(Error::Refused.message(), "The service declined to answer this request.");
+    let cut = exchange_from_json(&reply("max_tokens")).unwrap();
+    assert_eq!(checked(cut), Err(Error::CutOff));
+    assert!(Error::CutOff.message().contains("cut off"), "the message says what happened, not just to try again");
+    let fine = exchange_from_json(&reply("end_turn")).unwrap();
+    assert_eq!(fine.model, "claude-opus-5-5");
+    assert_eq!(checked(fine), Ok("[]".to_owned()));
 }

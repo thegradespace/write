@@ -12,7 +12,7 @@ pub mod ideas;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
-mod live;
+pub mod live;
 pub mod prompt;
 pub mod reply;
 
@@ -138,6 +138,9 @@ pub enum Error {
     Refused,
     /// The request did not get there or back.
     Network(String),
+    /// The answer ran out of room before it was finished. Trying again with the same text will
+    /// usually end the same way.
+    CutOff,
     /// The answer could not be used.
     BadReply(String),
 }
@@ -153,6 +156,7 @@ impl Error {
             Self::Refused => "The service declined to answer this request.",
             Self::Network(_) => "Could not reach the service. Check the internet connection and try again.",
             Self::BadReply(_) => "The answer could not be read. Try again.",
+            Self::CutOff => "The answer was too long and was cut off. Try a shorter piece of text.",
         }
     }
 }

@@ -1,0 +1,30 @@
+{
+  "letter": {
+    "planted": [
+      ["definately", "definitely"],
+      ["Their going", "There are going"],
+      ["survey shows", "survey show"],
+      ["recieving", "receiving"]
+    ],
+    "clumsy": "I wanted to say, because it is something",
+    "keep": ["centre", "colour", "programme", "organise"]
+  },
+  "essay": {
+    "planted": [["these needs does not", "these needs do not"]],
+    "keep": []
+  },
+  "draft": {
+    "planted": [["didnt", "didn't"], ["a issue", "an issue"]],
+    "keep": []
+  },
+  "fiction": { "planted": [], "keep": [] },
+  "french": {
+    "planted": [["acheter", "acheté"], ["pomme", "pommes"], ["enfant", "enfants"], ["était", "étaient"], ["content", "contents"]],
+    "keep": []
+  },
+  "tricky": {
+    "planted": [["Its a", "It’s a"], ["recieved", "received"], ["were already", "was already"]],
+    "keep": []
+  },
+  "one-word": { "planted": [["Helo", "Hello"]], "keep": [] }
+}

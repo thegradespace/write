@@ -201,3 +201,64 @@ fn an_answer_for_another_document_is_dropped() {
     settle(&mut a);
     assert!(a.assistant.cards.is_empty(), "the answer was about the other document");
 }
+
+/// Real Check answers from the live check of 2026-12-19, saved as they came (no key is in them),
+/// with the sample each was about.
+const LIVE: [(&str, &str); 3] = [
+    (include_str!("../../../assistant/tests/samples/letter.txt"), include_str!("fixtures/live-check-letter.json")),
+    (include_str!("../../../assistant/tests/samples/tricky.txt"), include_str!("fixtures/live-check-tricky.json")),
+    (include_str!("../../../assistant/tests/samples/draft.txt"), include_str!("fixtures/live-check-draft.json")),
+];
+
+/// An app holding `sample` as paragraphs, with the service answering `reply`.
+fn app_with_paragraphs(sample: &str, reply: &str) -> WordApp {
+    let (mut a, _) = app_with("", reply);
+    a.run("text.insert", json!({"text": sample.trim_end(), "raw": true, "paragraphs": true})).unwrap();
+    a.ui.assistant.ask_first = false;
+    a
+}
+
+#[test]
+fn each_real_suggestion_changes_exactly_its_words_and_one_undo_restores_them() {
+    for (sample, reply) in LIVE {
+        let mut a = app_with_paragraphs(sample, reply);
+        let before = text(&mut a);
+        assistant::ask(&mut a, Task::Check, None);
+        settle(&mut a);
+        let cards = a.assistant.cards.clone();
+        assert!(!cards.is_empty(), "{:?} {:?}", a.assistant.error, a.assistant.message);
+        for card in cards {
+            let Card::Suggestion(s) = card else { panic!("only suggestions from Check") };
+            assert!(assistant::accept(&mut a, 0), "{s:?} could not be accepted in {before:?}");
+            assert_eq!(text(&mut a), before.replacen(&s.original, &s.replacement, 1), "only {:?} changed", s.original);
+            a.run("edit.undo", json!({})).unwrap();
+            assert_eq!(text(&mut a), before, "one undo restores the text after {:?}", s.original);
+        }
+    }
+}
+
+#[test]
+fn accept_all_applies_every_real_suggestion_with_no_leftovers() {
+    for (sample, reply) in LIVE {
+        let mut a = app_with_paragraphs(sample, reply);
+        assistant::ask(&mut a, Task::Check, None);
+        settle(&mut a);
+        let count = a.assistant.cards.len();
+        assistant::accept_all(&mut a);
+        assert!(a.assistant.cards.is_empty(), "every suggestion fitted: {:?} of {count} left", a.assistant.cards);
+        let after = text(&mut a);
+        assert!(!after.contains(" . ") && !after.contains("recieve"), "{after}");
+    }
+    // The draft's run-on split reads as a sentence, and the tricky text keeps its curly apostrophes.
+    let mut a = app_with_paragraphs(LIVE[2].0, LIVE[2].1);
+    assistant::ask(&mut a, Task::Check, None);
+    settle(&mut a);
+    assistant::accept_all(&mut a);
+    assert!(text(&mut a).contains("by March. Nobody really knew"), "{}", text(&mut a));
+    let mut a = app_with_paragraphs(LIVE[1].0, LIVE[1].1);
+    assistant::ask(&mut a, Task::Check, None);
+    settle(&mut a);
+    assistant::accept_all(&mut a);
+    let after = text(&mut a);
+    assert!(after.starts_with("\u{201c}It\u{2019}s a beautiful morning") && after.contains("12\u{a0}kg") && after.contains('\u{1F381}'), "{after}");
+}

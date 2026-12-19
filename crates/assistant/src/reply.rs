@@ -11,7 +11,8 @@ pub enum Kind {
     Clearer,
 }
 
-/// Assist: replace `original`, which is in the text exactly once or more, with `replacement`.
+/// Assist: replace `original`, which is in the text at least once, with `replacement`. The
+/// suggestions in one answer never overlap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Suggestion {
     pub kind: Kind,
@@ -71,6 +72,8 @@ fn field(item: &serde_json::Value, name: &str) -> String {
 
 fn suggestions(text: &str, reply: &str) -> Result<Vec<Suggestion>, Error> {
     let mut out: Vec<Suggestion> = Vec::new();
+    // Where each kept suggestion sits in the text, as the panel will find it: the first match.
+    let mut taken: Vec<std::ops::Range<usize>> = Vec::new();
     for item in array(reply)? {
         let kind = match field(&item, "kind").to_lowercase().as_str() {
             "spelling" => Kind::Spelling,
@@ -79,15 +82,51 @@ fn suggestions(text: &str, reply: &str) -> Result<Vec<Suggestion>, Error> {
         };
         let (original, replacement) = (field(&item, "original"), field(&item, "replacement"));
         // Words that are not in the text cannot be replaced, and a change to nothing is no change.
-        if original.is_empty() || original == replacement || !text.contains(&original) {
+        if original.is_empty() || original == replacement {
             continue;
         }
-        if out.iter().any(|s| s.original == original) {
+        let Some(start) = text.find(&original) else { continue };
+        let replacement = same_apostrophes(text, &replacement);
+        let (original, replacement, start) = take_space_before(text, original, replacement, start);
+        let span = start..start + original.len();
+        // Two suggestions about the same words cannot both be accepted: the first one wins.
+        if taken.iter().any(|t| t.start < span.end && span.start < t.end) {
             continue;
         }
+        taken.push(span);
         out.push(Suggestion { kind, original, replacement, why: field(&item, "why") });
     }
     Ok(out)
+}
+
+/// A replacement in the text's own apostrophes: a text written with curly ones gets curly ones,
+/// so "Its" becomes "It’s" and not "It's".
+fn same_apostrophes(text: &str, replacement: &str) -> String {
+    if !text.contains('\u{2019}') || text.contains('\'') {
+        return replacement.to_owned();
+    }
+    let chars: Vec<char> = replacement.chars().collect();
+    let mut out = String::with_capacity(replacement.len());
+    for (i, &c) in chars.iter().enumerate() {
+        let between_letters = i > 0 && chars[i - 1].is_alphabetic() && chars.get(i + 1).is_some_and(|n| n.is_alphabetic());
+        out.push(if c == '\'' && between_letters { '\u{2019}' } else { c });
+    }
+    out
+}
+
+/// A replacement that starts with punctuation, such as ". Nobody" for "and nobody", would leave
+/// a space before the full stop. The space before the original goes with it, so the result reads
+/// "March. Nobody" and not "March . Nobody".
+fn take_space_before(text: &str, original: String, replacement: String, start: usize) -> (String, String, usize) {
+    let starts_with_stop = replacement.starts_with(['.', ',', ';', ':', '!', '?']) && !original.starts_with(['.', ',', ';', ':', '!', '?']);
+    let space = text[..start].chars().next_back().filter(|c| *c == ' ');
+    match (starts_with_stop, space) {
+        (true, Some(space)) => {
+            let start = start - space.len_utf8();
+            (text[start..start + space.len_utf8() + original.len()].to_owned(), replacement, start)
+        }
+        _ => (original, replacement, start),
+    }
 }
 
 fn fixes(text: &str, reply: &str) -> Result<Vec<Fix>, Error> {

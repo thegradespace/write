@@ -1,0 +1,12 @@
+[
+  {"kind": "grammar", "original": "we have three people on it at first then it grows to six", "replacement": "we had three people on it at first, then it grew to six", "why": "The rest of the sentence is in the past tense, so these verbs should be too."},
+  {"kind": "grammar", "original": "because the client keeps asking", "replacement": "because the client kept asking", "why": "This describes a past situation, so the verb should be in the past tense."},
+  {"kind": "spelling", "original": "didnt", "replacement": "didn't", "why": "The contraction needs an apostrophe."},
+  {"kind": "grammar", "original": "Last week we finally decide", "replacement": "Last week we finally decided", "why": "\"Last week\" requires the past tense."},
+  {"kind": "grammar", "original": "Priya will lead it, she has been", "replacement": "Priya will lead it; she has been", "why": "A comma cannot join two independent clauses."},
+  {"kind": "grammar", "original": "a issue", "replacement": "an issue", "why": "Use \"an\" before a vowel sound."},
+  {"kind": "grammar", "original": "was also a issue, we spend most", "replacement": "was also a issue; we spent most", "why": "A comma cannot join two independent clauses, and the past tense is needed here."},
+  {"kind": "clearer", "original": "and nobody really knew who was in charge which caused problems", "replacement": ". Nobody really knew who was in charge, which caused problems", "why": "Splitting this long run-on sentence makes it easier to follow."},
+  {"kind": "clearer", "original": "for testing which is the part that matters most if you ask me", "replacement": "for testing, which in my view is the part that matters most", "why": "A comma and tighter phrasing make it clearer that the opinion refers to testing."},
+  {"kind": "clearer", "original": "Anyway the deadline is in June", "replacement": "The deadline is in June", "why": "Dropping \"Anyway\" makes the final point more direct."}
+]
