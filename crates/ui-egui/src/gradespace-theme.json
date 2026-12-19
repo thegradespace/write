@@ -40,9 +40,9 @@
     "text.on_accent": "#ffffff"
   },
   "dark": {
-    "accent.soft": "#26244a",
-    "accent.solid": "#9d97ff",
-    "accent.text": "#b5b0ff",
+    "accent.soft": "#17284a",
+    "accent.solid": "#4f8cff",
+    "accent.text": "#8db4ff",
     "caption.close_hover": "#c42b1c",
     "caption.close_text": "#ffffff",
     "line.border": "#2b2f47",
@@ -50,7 +50,7 @@
     "line.divider": "#2b2f47",
     "state.hover": "#22263c",
     "state.pressed": "#2a2e48",
-    "state.selected": "#34316a",
+    "state.selected": "#1f3a6e",
     "surface.background": "#0f1120",
     "surface.canvas": "#0b0d19",
     "surface.chrome": "#0f1120",

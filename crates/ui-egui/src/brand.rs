@@ -34,8 +34,8 @@ pub const UPSTREAM_URL: &str = "https://github.com/storytold/wordcraft";
 
 /// Gradespace blue, the accent on light panels.
 pub const ACCENT_LIGHT: [u8; 3] = [0x24, 0x1A, 0xD0];
-/// Gradespace lilac, the accent on dark panels.
-pub const ACCENT_DARK: [u8; 3] = [0x9D, 0x97, 0xFF];
+/// Gradespace clear blue, the accent on dark panels.
+pub const ACCENT_DARK: [u8; 3] = [0x4F, 0x8C, 0xFF];
 
 /// The Gradespace look: every surface, line, text and accent colour in light and dark, and the
 /// corner shapes. One file, so the brand is changed in one place; `craft-theme check` validates it.
@@ -99,6 +99,30 @@ mod tests {
     #[test]
     fn the_gradespace_theme_file_is_valid() {
         assert!(theme().is_some());
+    }
+
+    /// Text on the accent fills, accent text on the panels and text on a selected row hold 4.5:1 in
+    /// both themes, so a change of brand colour cannot leave a primary button or a link unreadable.
+    #[test]
+    fn accent_text_and_fills_hold_the_text_minimum_in_both_themes() {
+        use craft::theme::{Appearance, Contrast, Mode, Size, TextSize, contrast_ratio};
+        let theme = theme().expect("the Gradespace theme parses");
+        for mode in [Mode::Light, Mode::Dark] {
+            let appearance =
+                Appearance { mode, contrast: Contrast::Standard, size: Size::Comfortable, text_size: TextSize::default(), reduced_motion: false };
+            let c = craft::theme::resolve(&theme, appearance, None).tokens.color;
+            for (what, fg, bg) in [
+                ("text on the accent", c.text.on_accent, c.accent.solid),
+                ("text on the strong accent", c.text.on_strong, c.accent.strong),
+                ("text on the soft accent", c.accent.on_soft, c.accent.soft),
+                ("accent text on the page", c.accent.text, c.surface.background),
+                ("accent text on a panel", c.accent.text, c.surface.panel),
+                ("text on a selected row", c.text.normal, c.state.selected),
+            ] {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(ratio >= 4.5, "{mode:?}: {what} is {ratio:.2}:1");
+            }
+        }
     }
 
     #[test]
