@@ -2,10 +2,10 @@
 """Builds Gradespace Write's UI icons (crates/ui-egui/icons/*.svg) in one style: soft duotone.
 
 Most icons are Phosphor Icons duotone (MIT, https://phosphoricons.com), adapted: the outline takes the
-interface ink (currentColor), and Phosphor's 20 % fill layer becomes the `accent` part, which the app tints
+interface ink (currentColor), and Phosphor's fill layer (raised to 30 %) becomes the `accent` part, which the app tints
 with the theme's accent (brand blue in both themes). Where Phosphor has nothing that fits, the icon is drawn
 here on the same 256 grid: 16-unit strokes with round caps and joins, turned into filled outlines as Phosphor's
-are, and the same 20 % accent fill. A few icons get a badge (plus, check, cross, arrow) in the bottom-right
+are, and the same 30 % accent fill. A few icons get a badge (plus, check, cross, arrow) in the bottom-right
 corner, cut out of the base icon. Colour that carries meaning (the font colour, highlight and shading bars,
 accept and reject, delete, an error dot, a missing-font warning) stays a `fixed` part in its own colour.
 
@@ -30,7 +30,7 @@ from fontTools.svgLib.path import parse_path
 ROOT = Path(__file__).resolve().parent.parent
 ICONS = ROOT / "crates/ui-egui/icons"
 GREEN, RED, ORANGE, YELLOW = "#2E8B57", "#D13B3B", "#E07B1F", "#F2C811"
-SOFT = "0.2"  # Phosphor duotone's fill opacity
+SOFT = "0.3"  # our fill opacity (Phosphor draws 0.2; 0.3 reads in dark mode)
 KEPT = {"dictate", "discord", "discordPill"}
 
 # ---------------------------------------------------------------------------------------------------------------
