@@ -37,11 +37,29 @@ pub fn parse(request: &Request, reply: &str) -> Result<Outcome, Error> {
         Task::Check => Ok(Outcome::Suggestions(suggestions(&request.text, reply)?)),
         Task::Shorten | Task::Plainer => non_empty(reply).map(|t| Outcome::Rewrite(unwrap_text(t))),
         Task::WriteUp(_) | Task::Ask(_) => non_empty(reply).map(|t| Outcome::Text(unwrap_text(t))),
+        Task::Instruct { .. } => instructed(reply),
         Task::Feedback(_) => Ok(Outcome::Fixes(fixes(&request.text, reply)?)),
         Task::Retone { fixes: before, .. } => Ok(Outcome::Fixes(retoned(before, reply)?)),
         Task::Grow { .. } => non_empty(reply).map(|t| Outcome::Question(first_line(t))),
         Task::Ping => non_empty(reply).map(|_| Outcome::Connected),
     }
+}
+
+/// An instruction's reply: `<rewrite>…</rewrite>` or `<answer>…</answer>`, whichever comes
+/// first. Anything else, an unclosed tag or an empty one is a bad reply, so a half-read answer
+/// never becomes a change to the text.
+fn instructed(reply: &str) -> Result<Outcome, Error> {
+    let at = |tag: &str| reply.find(&format!("<{tag}>"));
+    let (tag, start) = match (at("rewrite"), at("answer")) {
+        (Some(r), Some(a)) if a < r => ("answer", a),
+        (Some(r), _) => ("rewrite", r),
+        (None, Some(a)) => ("answer", a),
+        (None, None) => return Err(Error::BadReply("neither a rewrite nor an answer".to_owned())),
+    };
+    let body = &reply[start + tag.len() + 2..];
+    let end = body.find(&format!("</{tag}>")).ok_or_else(|| Error::BadReply("unfinished".to_owned()))?;
+    let inner = non_empty(body[..end].trim())?;
+    Ok(if tag == "rewrite" { Outcome::Rewrite(unwrap_text(inner)) } else { Outcome::Text(unwrap_text(inner)) })
 }
 
 fn non_empty(reply: &str) -> Result<&str, Error> {

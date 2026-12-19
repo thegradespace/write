@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use crate::prompt::{self, COACH_RULE, Effort};
-use crate::{Error, Kind, Outcome, Provider, Request, Secret, Task, Tone, Transport, ideas, run};
+use crate::{Error, Kind, Outcome, Provider, Request, Secret, Target, Task, Tone, Transport, about_whole_document, ideas, is_question, run};
 
 const TEXT: &str = "Their going to recieve the report on Friday. It was a very long day and everyone was tired.";
 
@@ -129,7 +129,14 @@ fn every_coach_prompt_forbids_writing_for_the_writer_and_no_assist_prompt_does()
         assert!(task.is_coach());
         assert!(prompt::build(&request(task.clone())).system.contains(COACH_RULE), "{task:?}");
     }
-    for task in [Task::Check, Task::Shorten, Task::Plainer, Task::WriteUp("x".to_owned()), Task::Ask("x".to_owned())] {
+    for task in [
+        Task::Check,
+        Task::Shorten,
+        Task::Plainer,
+        Task::WriteUp("x".to_owned()),
+        Task::Ask("x".to_owned()),
+        Task::Instruct { instruction: "x".to_owned(), target: Target::Paragraph },
+    ] {
         assert!(!task.is_coach());
         assert!(!prompt::build(&request(task.clone())).system.contains(COACH_RULE), "{task:?}");
     }
@@ -378,4 +385,74 @@ fn a_new_tone_with_a_different_number_of_notes_is_refused() {
     let fake = Fake::new(r#"[{"title":"Only one","note":"One note."}]"#);
     let got = run(&fake, Provider::Claude, Some(&key()), &request(Task::Retone { tone: Tone::Calm, fixes: notes() }));
     assert!(matches!(got, Err(Error::BadReply(_))), "{got:?}");
+}
+
+fn instruct(instruction: &str, target: Target) -> Request {
+    request(Task::Instruct { instruction: instruction.to_owned(), target })
+}
+
+#[test]
+fn an_instruction_is_sent_with_the_text_fenced_and_says_what_the_text_is() {
+    let prompt = prompt::build(&instruct("correct this", Target::Paragraph));
+    assert!(prompt.user.starts_with("<text>\n") && prompt.user.contains(TEXT), "{}", prompt.user);
+    assert!(prompt.user.ends_with("The writer's instruction: correct this"), "{}", prompt.user);
+    assert!(prompt.system.contains("the paragraph the writer's cursor is in"));
+    assert!(prompt.system.contains("<rewrite>") && prompt.system.contains("<answer>"), "the reply format is spelt out");
+    assert!(prompt.system.contains("spelling, grammar and punctuation"), "corrections are named");
+    assert!(prompt.system.contains("voice"), "the writer's voice is kept");
+    assert!(prompt::build(&instruct("x", Target::Selection)).system.contains("the writer selected"));
+    assert!(prompt::build(&instruct("x", Target::Document)).system.contains("whole document"));
+    assert_eq!(prompt.effort, Effort::Medium);
+}
+
+#[test]
+fn an_instruction_comes_back_as_a_rewrite_or_an_answer() {
+    let fake = Fake::new("<rewrite>\nThey are going to receive the report on Friday. It was a very long day and everyone was tired.\n</rewrite>");
+    assert_eq!(
+        run(&fake, Provider::Claude, Some(&key()), &instruct("correct it", Target::Selection)),
+        Ok(Outcome::Rewrite("They are going to receive the report on Friday. It was a very long day and everyone was tired.".to_owned()))
+    );
+    let fake = Fake::new("<answer>On Friday.</answer>");
+    assert_eq!(
+        run(&fake, Provider::Claude, Some(&key()), &instruct("when is it due?", Target::Document)),
+        Ok(Outcome::Text("On Friday.".to_owned()))
+    );
+    // Words around the tags are ignored, and the first tag decides.
+    let fake = Fake::new("Sure.\n<answer>Two days.</answer>\n<rewrite>x</rewrite>");
+    assert_eq!(run(&fake, Provider::Claude, Some(&key()), &instruct("how long?", Target::Document)), Ok(Outcome::Text("Two days.".to_owned())));
+    // Paragraph breaks in a rewrite are kept.
+    let fake = Fake::new("<rewrite>One.\nTwo.</rewrite>");
+    assert_eq!(run(&fake, Provider::Claude, Some(&key()), &instruct("fix", Target::Document)), Ok(Outcome::Rewrite("One.\nTwo.".to_owned())));
+}
+
+#[test]
+fn a_malformed_instruction_reply_is_a_bad_reply_and_never_a_rewrite() {
+    for reply in [
+        "They are going to receive the report.",
+        "<rewrite>They are going to receive",
+        "<rewrite>   </rewrite>",
+        "<answer></answer>",
+        "</rewrite>backwards<rewrite>",
+        "",
+    ] {
+        let fake = Fake::new(reply);
+        let got = run(&fake, Provider::Claude, Some(&key()), &instruct("correct it", Target::Paragraph));
+        assert!(matches!(got, Err(Error::BadReply(_))), "{reply:?} gave {got:?}");
+    }
+}
+
+#[test]
+fn whole_document_requests_and_questions_are_told_apart() {
+    for whole in ["correct the whole thing", "Check the entire letter", "fix everything", "tidy up the document", "make all of it formal"] {
+        assert!(about_whole_document(whole), "{whole}");
+    }
+    for part in ["correct this", "make it shorter", "fix the spelling", "wholesome tone please"] {
+        assert!(!about_whole_document(part), "{part}");
+    }
+    for question in ["what is the main argument?", "Who is the letter to", "is the date right?", "Summarise it"] {
+        assert!(is_question(question), "{question}");
+    }
+    for order in ["can you make this shorter?", "Could you correct it?", "correct this", "rewrite it in plain English"] {
+        assert!(!is_question(order), "{order}");
+    }
 }

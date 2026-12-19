@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use wordcraft_assistant::live::{self, Exchange, Options};
-use wordcraft_assistant::{Error, Outcome, Prompt, Provider, Request, Secret, Task, Tone, Transport, run};
+use wordcraft_assistant::{Error, Outcome, Prompt, Provider, Request, Secret, Target, Task, Tone, Transport, run};
 
 /// The real client, with a note of what each request cost.
 struct Probe {
@@ -88,6 +88,8 @@ fn cases() -> Vec<Case> {
     add("writeup-letter", "letter", Task::WriteUp("a two-line reply accepting the invitation".to_owned()));
     add("ask-essay", "essay", Task::Ask("what is the main argument?".to_owned()));
     add("ask-letter-missing", "letter", Task::Ask("what time does the opening start?".to_owned()));
+    // What the Assistant box sends for "correct the whole letter" with nothing selected.
+    add("instruct-correct-letter", "letter", Task::Instruct { instruction: "Correct the whole letter.".to_owned(), target: Target::Document });
     add("feedback-balanced-french", "french", Task::Feedback(Tone::Balanced));
     for s in ["essay", "fiction"] {
         for (label, tone) in [("calm", Tone::Calm), ("balanced", Tone::Balanced), ("harsh", Tone::Harsh)] {
@@ -332,6 +334,25 @@ fn quality(name: &str, sample_name: &str, request: &Request, raw: &str, result: 
         }
         (Task::Shorten | Task::Plainer, Ok(Outcome::Rewrite(r))) => {
             json!({"words_before": text.split_whitespace().count(), "words_after": r.split_whitespace().count()})
+        }
+        (Task::Instruct { .. }, Ok(outcome)) => {
+            let expect: Value = serde_json::from_str(&std::fs::read_to_string(samples().join("expect.json")).unwrap()).unwrap();
+            let e = &expect[sample_name];
+            let Outcome::Rewrite(r) = outcome else {
+                return json!({"rewrite": false, "words": raw.split_whitespace().count()});
+            };
+            // Each planted mistake should be gone and its fix in place; British spellings stay.
+            let planted: Vec<(String, String)> = e["planted"]
+                .as_array()
+                .map(|a| a.iter().map(|p| (p[0].as_str().unwrap().to_owned(), p[1].as_str().unwrap().to_owned())).collect())
+                .unwrap_or_default();
+            let left: Vec<&String> = planted.iter().map(|(w, _)| w).filter(|w| r.contains(w.as_str())).collect();
+            let uk_changed: Vec<&str> =
+                e["keep"].as_array().map(|a| a.iter().filter_map(Value::as_str).filter(|w| !r.contains(w)).collect()).unwrap_or_default();
+            json!({"rewrite": true, "words_before": text.split_whitespace().count(), "words_after": r.split_whitespace().count(),
+                   "paragraphs_before": text.split('\n').filter(|l| !l.trim().is_empty()).count(),
+                   "paragraphs_after": r.split('\n').filter(|l| !l.trim().is_empty()).count(),
+                   "planted_left": left, "uk_changed": uk_changed, "markdown": r.contains("**") || r.contains("# ")})
         }
         (Task::WriteUp(_) | Task::Ask(_), Ok(Outcome::Text(t))) => {
             json!({"words": t.split_whitespace().count(), "lines": t.lines().filter(|l| !l.trim().is_empty()).count(), "markdown": t.contains("**") || t.contains("# ") || t.contains("\n- ")})

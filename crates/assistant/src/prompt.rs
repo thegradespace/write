@@ -1,7 +1,7 @@
 //! The words sent to the service for each task. Pure functions, so they can be read and tested
 //! without a network.
 
-use crate::{GROW_QUESTIONS, Request, Task, Tone};
+use crate::{GROW_QUESTIONS, Request, Target, Task, Tone};
 
 /// How hard the service should think. Small edits need little; drafting and judging need more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,26 @@ pub const CHECK_SPANS: &str = "Keep each \"original\" short: the words that chan
 Suggestions must not overlap: no word of the text may be in two \"original\" values, so give one suggestion per place, covering every problem there. \
 The replacement must fit exactly where the original was: keep the spaces and punctuation around it, and use the same quotation marks and apostrophes as the text (curly or straight). \
 To split a sentence, include the word before the split in \"original\".";
+
+/// How an instruction's reply is laid out, so it can be read without guessing.
+pub const INSTRUCT_FORMAT: &str = "Reply in exactly one of two forms, with nothing before or after it. \
+If the writer wants the text changed (corrected, rewritten, shortened, reworded, translated, made more formal and so on), \
+reply with the complete new version of the whole text between <rewrite> and </rewrite>. \
+Otherwise (a question, or something new to write), reply with the answer or the new text between <answer> and </answer>.";
+
+/// What a rewrite from an instruction may change.
+pub const INSTRUCT_REWRITE: &str = "In a rewrite, change only what the writer asks for and keep everything else as the writer wrote it: \
+their voice, word choices, tone, names and facts. \
+When asked to correct the text, fix spelling, grammar and punctuation, plus anything else the writer names, and nothing more. \
+Keep the paragraph breaks where they are unless the writer asks otherwise, one paragraph per line. Do not use Markdown.";
+
+fn target_line(target: Target) -> &'static str {
+    match target {
+        Target::Selection => "The text is the part of the document the writer selected.",
+        Target::Paragraph => "The text is the paragraph the writer's cursor is in.",
+        Target::Document => "The text is the writer's whole document.",
+    }
+}
 
 fn wrap(text: &str) -> String {
     format!("<text>\n{text}\n</text>")
@@ -94,6 +114,17 @@ Reply with the draft only, as plain paragraphs without Markdown."
 If the text does not hold the answer, say so."
             ),
             user: format!("{text}\n\nQuestion: {question}"),
+            effort: Effort::Medium,
+        },
+        Task::Instruct { instruction, target } => Prompt {
+            system: format!(
+                "{ASSIST}\n\nThe writer has typed an instruction or a question about the text. {} \
+{INSTRUCT_FORMAT}\n{INSTRUCT_REWRITE}\n\
+An answer is brief and direct, in plain paragraphs without Markdown, in the language the writer typed in. \
+If a question cannot be answered from the text, say so in the answer.",
+                target_line(*target)
+            ),
+            user: format!("{text}\n\nThe writer's instruction: {instruction}"),
             effort: Effort::Medium,
         },
         Task::Feedback(tone) => Prompt {
