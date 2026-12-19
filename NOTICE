@@ -7,6 +7,16 @@ The ArtCraft name, wordmark and logos in docs/brand/ are trademarks of the ArtCr
 not open source and are not covered by the license above; their terms are in
 docs/brand/LICENSE-brand.txt.
 
+Gradespace additions
+
+Gradespace Write (Gradespace Ltd) adds these libraries to upstream's. Each is used unmodified from
+crates.io at the version pinned in Cargo.lock:
+
+- anthropic 0.3 (Anthropic's Rust client for the Claude API, public beta) — Apache License 2.0.
+  Pinned in Cargo.lock; Gradespace updates it when Anthropic publishes a fix.
+- keyring 4.2 and keyring-core 1 (stores API keys in the system keychain) — MIT or Apache-2.0.
+- qrcode 0.14 (draws the QR code for Write on iPad) — MIT or Apache-2.0.
+
 Third-party material
 
 This product bundles third-party material under its own licenses, listed below. The per-file

@@ -20,11 +20,16 @@ team.
 
 ## Status
 
-Early. Version 0.21.0 follows upstream's stable release 0.21.0. Builds are not yet signed for
-distribution: a build made with `scripts/gs-mac-app.sh` runs only on the Mac that built it.
+Early. Version 0.21.0 follows upstream's stable release 0.21.0. Nothing is released yet.
 
-Not rebranded yet, so do not ship them: the Windows installer, the Linux packages and the
-browser build under `packaging/` still carry upstream's names, ids and links.
+- **Mac:** `scripts/gs-mac-app.sh` builds the app. With `GS_SIGN_IDENTITY` set it signs it with
+  Gradespace Ltd's Developer ID; without, it runs only on the Mac that built it.
+- **Windows and Linux:** the installer and packages carry our names and ids, and are built
+  unsigned on GitHub to check them (`.github/workflows/gs-installers.yml`). Windows signing is
+  not set up yet.
+- **Not rebranded yet, so do not use them:** upstream's own Mac packaging and Nightly scripts
+  (`packaging/macos/`, `packaging/nightly-*`), the DMG background, and the browser build
+  (`packaging/web/`). They still carry upstream's names, ids and links.
 
 ## Build
 

@@ -1,0 +1,29 @@
+name: Gradespace checks
+
+# Runs the fork's own name and packaging checks on every push to the gradespace branch, so an
+# upstream merge that brings back upstream's names or ids fails here instead of reaching a build.
+# The interface-text tests need a full Rust build and run locally (scripts/gs-brand-check.sh
+# without GS_BRAND_SKIP_TESTS). Uses no secrets.
+on:
+  push:
+    branches: [gradespace]
+  pull_request:
+    branches: [gradespace]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  brand:
+    name: Names, links and packaging ids
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Brand and packaging check
+        env:
+          GS_BRAND_SKIP_TESTS: "1"
+        run: bash scripts/gs-brand-check.sh
