@@ -14,6 +14,18 @@ pub fn lan_address() -> Option<IpAddr> {
     usable(ip).then_some(ip)
 }
 
+/// Whether `ip` looks like a VPN's address rather than a home or office network's: outside the
+/// private ranges a Wi-Fi router hands out (10/8, 172.16/12, 192.168/16), such as the
+/// 100.64/10 range many VPNs use. The pairing then listens where the tablet probably cannot
+/// reach, so the app says to turn the VPN off. A VPN that hands out a private address is not
+/// caught.
+pub fn may_be_vpn(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => !v4.is_private() && !v4.is_link_local(),
+        IpAddr::V6(_) => true,
+    }
+}
+
 /// Whether a tablet on the network could reach `ip`.
 fn usable(ip: IpAddr) -> bool {
     match ip {
@@ -31,6 +43,9 @@ mod tests {
         assert!(!usable(Ipv4Addr::LOCALHOST.into()));
         assert!(!usable(Ipv4Addr::UNSPECIFIED.into()));
         assert!(usable(Ipv4Addr::new(192, 168, 1, 20).into()));
+        assert!(!may_be_vpn(Ipv4Addr::new(192, 168, 0, 243).into()), "home Wi-Fi");
+        assert!(!may_be_vpn(Ipv4Addr::new(10, 0, 0, 4).into()));
+        assert!(may_be_vpn(Ipv4Addr::new(100, 101, 7, 9).into()), "a VPN's shared range");
         if let Some(ip) = lan_address() {
             assert!(usable(ip), "{ip}");
         }

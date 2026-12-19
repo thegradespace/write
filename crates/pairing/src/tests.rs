@@ -259,7 +259,7 @@ fn stopping_closes_the_port() {
 
 #[test]
 fn an_idle_pairing_closes_by_itself() {
-    let (p, _) = start_with(Options { idle: Duration::from_millis(400) });
+    let (p, _) = start_with(Options { idle: Duration::from_millis(400), ..Options::default() });
     let addr = p.address();
     // A request with the token keeps it open…
     std::thread::sleep(Duration::from_millis(250));
@@ -271,4 +271,34 @@ fn an_idle_pairing_closes_by_itself() {
     let events = events_until(&p, |e| e.contains(&Event::Ended(End::Idle)));
     assert!(events.contains(&Event::Ended(End::Idle)), "{events:?}");
     assert!(port_closed(addr));
+}
+
+#[test]
+fn a_request_that_trickles_in_is_cut_off_at_the_deadline() {
+    let (p, _) = start_with(Options { request_deadline: Duration::from_millis(600), ..Options::default() });
+    let url = p.url().to_string();
+    let addr: SocketAddr = url["http://".len()..].split('/').next().unwrap().parse().unwrap();
+    let mut slow = TcpStream::connect(addr).unwrap();
+    slow.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let began = std::time::Instant::now();
+    // One byte every 100 ms never finishes a head, though each read on its own is quick. The
+    // server answers and closes once the deadline passes.
+    let mut answer = Vec::new();
+    while began.elapsed() < Duration::from_secs(4) {
+        let _ = slow.write_all(b"G");
+        let mut buf = [0u8; 256];
+        match slow.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => answer.extend_from_slice(&buf[..n]),
+            Err(_) => {}
+        }
+        if !answer.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(began.elapsed() < Duration::from_secs(3), "the server let a trickling request run on");
+    assert!(String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 404") || answer.is_empty());
+    // A normal request is still answered.
+    assert_eq!(get(&p, "/nothing", None).status, 404);
 }

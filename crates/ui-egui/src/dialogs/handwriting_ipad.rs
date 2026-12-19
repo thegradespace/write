@@ -39,6 +39,8 @@ pub(crate) struct IpadPanel {
     received: usize,
     /// When the code was put up, to say what to check if the iPad never arrives.
     since: Option<std::time::Instant>,
+    /// The address listened on looks like a VPN's, which the iPad probably cannot reach.
+    vpn: bool,
     /// Why the last pairing ended or could not start.
     note: Option<String>,
 }
@@ -117,7 +119,10 @@ impl IpadPanel {
         let wake = ctx.clone();
         let notify: Notify = Arc::new(move || wake.request_repaint());
         let started = match listen_on() {
-            Some(ip) => Pairing::start_at(ip, pad_setup(pen), Options::default(), notify),
+            Some(ip) => {
+                self.vpn = !cfg!(test) && wordcraft_pairing::may_be_vpn(ip);
+                Pairing::start_at(ip, pad_setup(pen), Options::default(), notify)
+            }
             None => Err(StartError::NoNetwork),
         };
         match started {
@@ -219,6 +224,10 @@ impl IpadPanel {
             .role(TypeRole::Caption)
             .shade(Shade::Muted)
             .show(ui);
+        if self.vpn {
+            Notice::new(NoticeTone::Warn, tl!("This Mac seems to be on a VPN, so the iPad may not reach it. Turn the VPN off while you write on the iPad, then press Stop and Write on iPad again.").to_string())
+                .show(ui);
+        }
         if self.overdue() {
             Notice::new(
                 NoticeTone::Warn,

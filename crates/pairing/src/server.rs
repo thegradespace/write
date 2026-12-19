@@ -81,6 +81,7 @@ struct Conn {
     stop: Arc<AtomicBool>,
     events: Sender<Event>,
     notify: Notify,
+    deadline: Duration,
 }
 
 impl Conn {
@@ -100,7 +101,7 @@ pub(crate) fn spawn(
     events: Sender<Event>,
     notify: Notify,
 ) -> io::Result<JoinHandle<()>> {
-    let conn = Conn { shared: Arc::new(shared), stop, events, notify };
+    let conn = Conn { shared: Arc::new(shared), stop, events, notify, deadline: options.request_deadline };
     thread::Builder::new().name("write-on-ipad".into()).spawn(move || {
         let end = serve(&listener, &conn, options);
         drop(listener);
@@ -148,8 +149,9 @@ fn answer(mut stream: TcpStream, conn: &Conn) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
     stream.set_write_timeout(Some(READ_TIMEOUT))?;
-    let response = match http::read_head(&mut stream) {
-        Ok(Some((head, rest))) => route(&mut stream, &head, rest, conn),
+    let mut reader = Deadline { stream: &stream, until: Instant::now() + conn.deadline };
+    let response = match http::read_head(&mut reader) {
+        Ok(Some((head, rest))) => route(&mut reader, &head, rest, conn),
         // Without a head there is no token: the same answer as a wrong one.
         _ => Response::not_found(),
     };
@@ -173,7 +175,25 @@ fn close(mut stream: TcpStream) {
     }
 }
 
-fn route(stream: &mut TcpStream, head: &Head, rest: Vec<u8>, conn: &Conn) -> Response {
+/// Reads from a connection until a fixed time, whatever the pace of its bytes.
+struct Deadline<'a> {
+    stream: &'a TcpStream,
+    until: Instant,
+}
+
+impl Read for Deadline<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the request took too long"));
+        }
+        self.stream.set_read_timeout(Some(left.min(READ_TIMEOUT)))?;
+        let mut stream = self.stream;
+        stream.read(buf)
+    }
+}
+
+fn route(stream: &mut Deadline<'_>, head: &Head, rest: Vec<u8>, conn: &Conn) -> Response {
     let Some(after) = conn.shared.after_token(&head.path) else { return Response::not_found() };
     if conn.stop.load(Ordering::SeqCst) {
         return Response::not_found();
@@ -215,7 +235,7 @@ fn page(head: &Head, conn: &Conn) -> Response {
 }
 
 /// A character from the device that claimed the pairing.
-fn character(stream: &mut TcpStream, head: &Head, rest: Vec<u8>, conn: &Conn) -> Response {
+fn character(stream: &mut Deadline<'_>, head: &Head, rest: Vec<u8>, conn: &Conn) -> Response {
     if !conn.shared.is_claimant(head) || head.origin.as_deref().is_some_and(|o| o != conn.shared.origin) {
         return Response::text(403, &conn.shared.refused);
     }
@@ -232,11 +252,11 @@ fn character(stream: &mut TcpStream, head: &Head, rest: Vec<u8>, conn: &Conn) ->
     let Ok(bytes) = http::read_body(stream, rest, length) else { return Response::json(400, r#"{"ok":false}"#) };
     match body::parse(&bytes, &conn.shared.allowed) {
         Ok((ch, strokes)) => {
-            if conn.tell(Event::Character { ch, strokes }) {
-                Response::json(200, r#"{"ok":true}"#)
-            } else {
-                Response::json(503, r#"{"ok":false}"#)
+            // A character still being read when Stop was pressed must not reach the app after it.
+            if conn.stop.load(Ordering::SeqCst) {
+                return Response::not_found();
             }
+            if conn.tell(Event::Character { ch, strokes }) { Response::json(200, r#"{"ok":true}"#) } else { Response::json(503, r#"{"ok":false}"#) }
         }
         Err(why) => Response::json(400, &serde_json::json!({"ok": false, "error": why}).to_string()),
     }

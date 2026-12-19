@@ -35,7 +35,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub use body::{MAX_BODY_BYTES, MAX_POINTS_PER_STROKE, MAX_STROKES, MAX_TOTAL_POINTS};
-pub use net::lan_address;
+pub use net::{lan_address, may_be_vpn};
 
 /// How long a pairing waits without a request before it closes by itself.
 pub const IDLE: Duration = Duration::from_secs(15 * 60);
@@ -117,11 +117,14 @@ impl Default for Words {
 pub struct Options {
     /// Closes the pairing after this long without a request that carries the token.
     pub idle: Duration,
+    /// The most time one whole request may take, however slowly its bytes arrive, so a few slow
+    /// connections cannot hold every slot.
+    pub request_deadline: Duration,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { idle: IDLE }
+        Options { idle: IDLE, request_deadline: Duration::from_secs(15) }
     }
 }
 
