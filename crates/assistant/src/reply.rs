@@ -38,6 +38,7 @@ pub fn parse(request: &Request, reply: &str) -> Result<Outcome, Error> {
         Task::Shorten | Task::Plainer => non_empty(reply).map(|t| Outcome::Rewrite(unwrap_text(t))),
         Task::WriteUp(_) | Task::Ask(_) => non_empty(reply).map(|t| Outcome::Text(unwrap_text(t))),
         Task::Feedback(_) => Ok(Outcome::Fixes(fixes(&request.text, reply)?)),
+        Task::Retone { fixes: before, .. } => Ok(Outcome::Fixes(retoned(before, reply)?)),
         Task::Grow { .. } => non_empty(reply).map(|t| Outcome::Question(first_line(t))),
         Task::Ping => non_empty(reply).map(|_| Outcome::Connected),
     }
@@ -127,6 +128,28 @@ fn take_space_before(text: &str, original: String, replacement: String, start: u
         }
         _ => (original, replacement, start),
     }
+}
+
+/// The notes `before`, reworded by `reply`. The problems cannot change: the reply must word the
+/// same number of notes, and each keeps its quote, so it is pinned to the same words. A note the
+/// reply leaves empty keeps its old wording.
+fn retoned(before: &[Fix], reply: &str) -> Result<Vec<Fix>, Error> {
+    let items = array(reply)?;
+    if items.len() != before.len() {
+        return Err(Error::BadReply("a different number of notes".to_owned()));
+    }
+    Ok(before
+        .iter()
+        .zip(items)
+        .map(|(old, item)| {
+            let (title, note) = (field(&item, "title"), field(&item, "note"));
+            Fix {
+                title: if title.is_empty() { old.title.clone() } else { title },
+                note: if note.is_empty() { old.note.clone() } else { note },
+                quote: old.quote.clone(),
+            }
+        })
+        .collect())
 }
 
 fn fixes(text: &str, reply: &str) -> Result<Vec<Fix>, Error> {

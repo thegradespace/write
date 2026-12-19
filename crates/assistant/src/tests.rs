@@ -341,3 +341,35 @@ fn a_refusal_and_a_cut_off_reply_map_to_their_own_errors() {
     assert_eq!(fine.model, "claude-opus-5-5");
     assert_eq!(checked(fine), Ok("[]".to_owned()));
 }
+
+fn notes() -> Vec<crate::Fix> {
+    vec![
+        crate::Fix { title: "Who is it".into(), note: "Say who will receive it.".into(), quote: "Their going to recieve".into() },
+        crate::Fix { title: "Long day".into(), note: "Show the day, do not name it.".into(), quote: "a very long day".into() },
+    ]
+}
+
+#[test]
+fn a_new_tone_rewords_the_same_notes_and_cannot_change_what_they_are_about() {
+    let reply = r#"[{"title":"Name the reader","note":"Be plain: who gets it?","quote":"something else"},
+{"title":"Show it","note":"Make the reader feel the day.","quote":""}]"#;
+    let fake = Fake::new(reply);
+    let task = Task::Retone { tone: Tone::Harsh, fixes: notes() };
+    let Ok(Outcome::Fixes(fixes)) = run(&fake, Provider::Claude, Some(&key()), &request(task)) else { panic!("reworded notes") };
+    assert_eq!(fixes.len(), 2);
+    assert_eq!(fixes[0].note, "Be plain: who gets it?");
+    // Each note keeps its quote, so it stays pinned to the same words, whatever the reply said.
+    assert_eq!(fixes[0].quote, "Their going to recieve");
+    assert_eq!(fixes[1].quote, "a very long day");
+    let sent = fake.sent.lock().unwrap();
+    assert!(!sent[0].2.contains("Friday"), "only the notes are sent, not the writing");
+    assert!(sent[0].2.contains("Show the day, do not name it."));
+    assert!(sent[0].1.contains(COACH_RULE));
+}
+
+#[test]
+fn a_new_tone_with_a_different_number_of_notes_is_refused() {
+    let fake = Fake::new(r#"[{"title":"Only one","note":"One note."}]"#);
+    let got = run(&fake, Provider::Claude, Some(&key()), &request(Task::Retone { tone: Tone::Calm, fixes: notes() }));
+    assert!(matches!(got, Err(Error::BadReply(_))), "{got:?}");
+}

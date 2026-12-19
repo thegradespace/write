@@ -109,6 +109,18 @@ Tone: {} The tone changes only the wording of each note, never which problems yo
             user: text,
             effort: Effort::Medium,
         },
+        Task::Retone { tone, fixes } => Prompt {
+            system: format!(
+                "{COACH}\n{COACH_RULE}\n\nThese are notes you already gave a writer about their draft. Word them again. \
+Tone: {} Keep every note about the same problem, in the same order, saying the same thing; change only the wording. \
+Reply with a JSON array only, with no code fence: one object per note, in the same order, each with two string fields, \
+\"title\" (two to four words) and \"note\" (two or three sentences).",
+                tone_line(*tone)
+            ),
+            user: serde_json::to_string(&fixes.iter().map(|f| serde_json::json!({"title": f.title, "note": f.note})).collect::<Vec<_>>())
+                .unwrap_or_default(),
+            effort: Effort::Low,
+        },
         Task::Grow { answers } => Prompt {
             system: format!(
                 "{COACH}\n{COACH_RULE}\n\nThe writer is growing an idea into a piece. You ask {GROW_QUESTIONS} questions in all, one at a time, \

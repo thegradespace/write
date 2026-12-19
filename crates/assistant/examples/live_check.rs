@@ -120,8 +120,37 @@ fn main() {
     if wanted("grow") {
         grow(&out_dir, &key);
     }
+    if wanted("retone") {
+        retone(&out_dir, &key);
+    }
     if wanted("err") {
         errors(&out_dir, &key);
+    }
+}
+
+/// One Balanced read of each sample, then the same notes in Calm and Harsh. The parser keeps the
+/// quotes, so this checks the service rewords every note and keeps the count and the order.
+fn retone(out_dir: &Path, key: &Secret) {
+    for s in ["essay", "fiction"] {
+        let request = Request { task: Task::Feedback(Tone::Balanced), text: sample(s) };
+        let probe = Probe::new(Options::default());
+        let result = run(&probe, Provider::Claude, Some(key), &request);
+        report(out_dir, &format!("retone-{s}-base"), s, &request, &probe, &result);
+        let Ok(Outcome::Fixes(base)) = result else { continue };
+        for (label, tone) in [("calm", Tone::Calm), ("harsh", Tone::Harsh)] {
+            let request = Request { task: Task::Retone { tone, fixes: base.clone() }, text: sample(s) };
+            let probe = Probe::new(Options::default());
+            let result = run(&probe, Provider::Claude, Some(key), &request);
+            report(out_dir, &format!("retone-{s}-{label}"), s, &request, &probe, &result);
+            if let Ok(Outcome::Fixes(new)) = &result {
+                let same_titles = base.iter().zip(new).filter(|(a, b)| a.title == b.title).count();
+                let same_notes = base.iter().zip(new).filter(|(a, b)| a.note == b.note).count();
+                println!("  retone {s} {label}: {} notes, quotes kept, {same_titles} titles and {same_notes} notes unchanged", new.len());
+                for (a, b) in base.iter().zip(new) {
+                    println!("    [{}] -> [{}]", a.title, b.title);
+                }
+            }
+        }
     }
 }
 

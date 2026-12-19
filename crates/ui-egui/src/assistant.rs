@@ -128,6 +128,8 @@ pub(crate) struct AssistantPane {
     pub about: Option<(u64, Scope)>,
     /// The next change joins the previous one's undo step (Accept all, Insert below).
     pub join_next: bool,
+    /// The tone the Coach's notes on show are worded in.
+    pub fixes_tone: Option<Tone>,
 }
 
 impl Default for AssistantPane {
@@ -153,6 +155,7 @@ impl Default for AssistantPane {
             sent: 0,
             about: None,
             join_next: false,
+            fixes_tone: None,
         }
     }
 }
@@ -317,6 +320,27 @@ pub(crate) fn ask(app: &mut WordApp, task: Task, ctx: Option<&egui::Context>) {
     }
 }
 
+/// Plans the notes on show again in the chosen tone. Only the notes are sent, not the writing.
+pub(crate) fn retone(app: &mut WordApp, ctx: Option<&egui::Context>) {
+    let st = &mut app.assistant;
+    st.message = None;
+    st.error = None;
+    if st.running.is_some() || st.fixes.is_empty() {
+        return;
+    }
+    let fixes: Vec<Fix> = st.fixes.iter().map(|c| c.fix.clone()).collect();
+    // What goes is the notes, so that is what the question before sending counts.
+    let text = fixes.iter().map(|f| format!("{} {}", f.title, f.note)).collect::<Vec<_>>().join("\n");
+    let (document, scope) = st.about.clone().unwrap_or((app.session.document_id(), Scope::Document));
+    let task = Task::Retone { tone: app.ui.assistant.tone, fixes };
+    let planned = Planned { request: Request { task, text }, scope, provider: app.ui.assistant.provider, test: false, document };
+    if app.ui.assistant.ask_first {
+        app.assistant.planned = Some(planned);
+    } else {
+        send(app, planned, ctx);
+    }
+}
+
 /// Send, on the question the pane shows before a request.
 pub(crate) fn confirm(app: &mut WordApp, ctx: Option<&egui::Context>) {
     if let Some(planned) = app.assistant.planned.take() {
@@ -397,7 +421,17 @@ fn finish(app: &mut WordApp, planned: &Planned, result: Result<Outcome, Error>) 
             st.cards = vec![Card::Rewrite { task, original: planned.request.text.clone(), replacement, scope: planned.scope.clone() }];
         }
         Ok(Outcome::Text(text)) => st.cards = vec![Card::Text { task, text }],
-        Ok(Outcome::Fixes(fixes)) => st.fixes = fixes.into_iter().map(|fix| FixCard { fix, accepted: false }).collect(),
+        Ok(Outcome::Fixes(fixes)) => {
+            let (tone, reworded) = match &task {
+                Task::Retone { tone, .. } => (Some(*tone), true),
+                Task::Feedback(tone) => (Some(*tone), false),
+                _ => (None, false),
+            };
+            // Reworded notes are the same notes: one already kept as a comment stays kept.
+            let kept: Vec<bool> = if reworded { st.fixes.iter().map(|c| c.accepted).collect() } else { Vec::new() };
+            st.fixes = fixes.into_iter().enumerate().map(|(at, fix)| FixCard { fix, accepted: kept.get(at).copied().unwrap_or(false) }).collect();
+            st.fixes_tone = tone;
+        }
         Ok(Outcome::Question(question)) => {
             st.grow.question = Some(question);
             st.grow.answer.clear();
@@ -892,13 +926,25 @@ fn feedback(app: &mut WordApp, ui: &mut Ui) {
     if let Some(tone) = Segmented::new(tl!("Tone").to_string(), Bind::given(app.ui.assistant.tone), &tones).show(ui).value().copied() {
         app.ui.assistant.tone = tone;
     }
-    Text::new(tl!("The tone changes how the notes are put, not how strict the coach is. Each read is a fresh look, so the list can differ a little from one read to the next."))
-        .role(TypeRole::Caption)
-        .shade(Shade::Faint)
-        .show(ui);
     let busy = app.assistant.running.is_some();
+    let tone = app.ui.assistant.tone;
+    let other_tone = !app.assistant.fixes.is_empty() && app.assistant.fixes_tone.is_some_and(|t| t != tone);
+    if other_tone {
+        Text::new(tl!("Same notes, new tone: only the wording changes. Each note keeps its problem and its place."))
+            .role(TypeRole::Caption)
+            .shade(Shade::Faint)
+            .show(ui);
+        if Button::new(tl!("Say these notes in this tone")).enabled(!busy).show(ui).clicked() {
+            retone(app, Some(ui.ctx()));
+        }
+    } else {
+        Text::new(tl!("The tone changes how the notes are put, not how strict the coach is. Each new read is a fresh look."))
+            .role(TypeRole::Caption)
+            .shade(Shade::Faint)
+            .show(ui);
+    }
     if Button::new(tl!("Read my writing")).enabled(!busy).show(ui).clicked() {
-        ask(app, Task::Feedback(app.ui.assistant.tone), Some(ui.ctx()));
+        ask(app, Task::Feedback(tone), Some(ui.ctx()));
     }
     status(app, ui);
     let shown = app.assistant.fixes.clone();
@@ -1214,6 +1260,9 @@ pub(crate) fn sending(planned: &Planned) -> String {
     };
     let words = (word_count(&request.text) + theirs).to_string();
     let values = [("n", words.as_str()), ("provider", planned.provider.label())];
+    if matches!(request.task, Task::Retone { .. }) {
+        return fmt(tl!("This sends the coach's notes, not your writing, to {provider}: {n} words in all."), &values);
+    }
     match planned.scope {
         Scope::Selection { .. } => fmt(tl!("This sends your selection to {provider}: {n} words in all."), &values),
         Scope::Document => fmt(tl!("Nothing is selected, so this sends the whole document to {provider}: {n} words in all."), &values),

@@ -400,3 +400,30 @@ fn a_coach_note_whose_words_are_gone_is_not_pinned_elsewhere() {
     assert!(!comments(&mut a).contains("Say why it matters first."), "no comment on unrelated words");
     assert!(a.assistant.message.is_some());
 }
+
+#[test]
+fn changing_the_tone_rewords_the_same_notes_and_sends_only_the_notes() {
+    let (mut a, service) = app_with("I will recieve the parcel tomorrow.", FIXES);
+    a.ui.assistant.ask_first = false;
+    a.ui.assistant.mode = Mode::Coach;
+    a.ui.assistant.tone = Tone::Calm;
+    assistant::ask(&mut a, Task::Feedback(Tone::Calm), None);
+    settle(&mut a);
+    assistant::accept_fix(&mut a, 0);
+    let quotes: Vec<String> = a.assistant.fixes.iter().map(|c| c.fix.quote.clone()).collect();
+
+    let reworded = r#"[{"title":"Opening","note":"Lead with why. Now.","quote":"x"},{"title":"Detail","note":"Which parcel? Say it.","quote":""},
+{"title":"Ending","note":"It stops. Finish it.","quote":""}]"#;
+    let service2 = Arc::new(Scripted { reply: reworded.into(), asked: Default::default() });
+    a.assistant.transport = service2.clone();
+    a.ui.assistant.tone = Tone::Harsh;
+    assistant::retone(&mut a, None);
+    settle(&mut a);
+    assert_eq!(a.assistant.fixes[0].fix.note, "Lead with why. Now.");
+    assert_eq!(a.assistant.fixes.iter().map(|c| c.fix.quote.clone()).collect::<Vec<_>>(), quotes, "same problems, same places");
+    assert!(a.assistant.fixes[0].accepted, "a note already kept stays kept");
+    assert_eq!(a.assistant.fixes_tone, Some(Tone::Harsh));
+    let asked = service2.asked.lock().unwrap();
+    assert!(!asked[0].contains("recieve the parcel tomorrow"), "the writing is not sent again: {}", asked[0]);
+    drop(service);
+}

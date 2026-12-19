@@ -88,6 +88,9 @@ pub enum Task {
     Ask(String),
     /// Coach: the three fixes that matter most, as notes.
     Feedback(Tone),
+    /// Coach: the same notes as before, worded in another tone. Only the notes are sent, not the
+    /// writing, and each note keeps its problem, place and quote whatever the reply says.
+    Retone { tone: Tone, fixes: Vec<Fix> },
     /// Coach: the next question, given the questions already asked and the writer's answers.
     Grow { answers: Vec<(String, String)> },
     /// A tiny request that proves the key works.
@@ -97,7 +100,7 @@ pub enum Task {
 impl Task {
     /// Whether this is a Coach task, which must never produce text for the document.
     pub fn is_coach(&self) -> bool {
-        matches!(self, Self::Feedback(_) | Self::Grow { .. })
+        matches!(self, Self::Feedback(_) | Self::Retone { .. } | Self::Grow { .. })
     }
 }
 
