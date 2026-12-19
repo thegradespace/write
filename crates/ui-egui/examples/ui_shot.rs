@@ -95,6 +95,9 @@ fn main() {
                 }
                 Err(e) => eprintln!("render failed: {e}"),
             }
+        } else if l.get("assistantSamples").is_some() {
+            // Sample answers in the Assistant pane; nothing is sent and no keychain is read.
+            wordcraft_ui_egui::assistant::show_samples(harness.state_mut());
         } else if let Some(n) = l.get("steps").and_then(|v| v.as_u64()) {
             step_n(&mut harness, n as usize);
         } else if let Some(ms) = l.get("wait").and_then(|v| v.as_u64()) {

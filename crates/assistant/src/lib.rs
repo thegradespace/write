@@ -207,6 +207,14 @@ pub trait Transport: Send + Sync {
     fn send(&self, provider: Provider, key: &Secret, prompt: &Prompt) -> Result<String, Error>;
 }
 
+/// Where keys are kept. The app uses the operating system's keychain ([`keys::Keychain`]); tests
+/// use one in memory.
+pub trait KeyStore: Send + Sync {
+    fn read(&self, provider: Provider) -> Result<Option<Secret>, String>;
+    fn store(&self, provider: Provider, key: &Secret) -> Result<(), String>;
+    fn remove(&self, provider: Provider) -> Result<(), String>;
+}
+
 /// Runs one request: prompt, send, parse. `key` is the saved key for `provider`, if there is one.
 pub fn run(transport: &dyn Transport, provider: Provider, key: Option<&Secret>, request: &Request) -> Result<Outcome, Error> {
     let key = key.filter(|k| !k.is_empty()).ok_or(Error::NoKey)?;

@@ -491,6 +491,25 @@ fn untranslated_interface_text() {
         // PLAN(dialogs-w13): dg.A1 `close_all(app, ctx)` in `dialogs/host.rs`.
         crate::dialogs::host::close_all(&mut app, &ctx);
     }
+    // The Assistant pane: both halves, each Coach tab, and the question before sending.
+    let _ = app.run("text.insert", json!({"text": "Words to send."}));
+    for (mode, tab) in [
+        ("assist", crate::assistant::CoachTab::Feedback),
+        ("coach", crate::assistant::CoachTab::Feedback),
+        ("coach", crate::assistant::CoachTab::Grow),
+        ("coach", crate::assistant::CoachTab::Ideas),
+    ] {
+        let _ = app.run("ui.dialog", json!({"name": "assistant", "mode": mode}));
+        app.assistant.coach_tab = tab;
+        let drawn = frame(&ctx, &mut app);
+        record(&app, &format!("pane assistant {mode} {tab:?}"), drawn);
+    }
+    crate::assistant::ask(&mut app, wordcraft_assistant::Task::Check, None);
+    let drawn = frame(&ctx, &mut app);
+    record(&app, "pane assistant, before sending", drawn);
+    app.assistant.planned = None;
+    app.assistant.open = false;
+    let _ = app.run("edit.undo", json!({}));
     let panes: Vec<String> =
         app.session.registry.all().iter().map(|c| c.id.to_string()).filter(|id| id.starts_with("view.") && id.ends_with("Pane")).collect();
     for pane in &panes {

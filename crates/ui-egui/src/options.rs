@@ -653,7 +653,9 @@ impl PreferencesModel for OptionsModel<'_> {
         let advanced = page_of("advanced", tl!("Advanced"), groups);
 
         let agents = PageSpec::custom("agents", tl!("Agents"));
-        vec![general, display, proofing, save, language, accessibility, advanced, agents]
+        // Gradespace Write: who answers the Assistant pane, and the keys.
+        let assistant = PageSpec::custom("assistant", tl!("Assistant"));
+        vec![general, display, proofing, save, language, accessibility, advanced, agents, assistant]
     }
 
     fn set(&mut self, key: &str, value: PrefValue) {
@@ -785,6 +787,9 @@ impl PreferencesModel for OptionsModel<'_> {
     }
 
     fn custom_page(&mut self, ui: &mut Ui, page: &str) -> bool {
+        if page == "assistant" {
+            return crate::assistant::options_page(self.app, ui);
+        }
         if page != "agents" {
             return false;
         }

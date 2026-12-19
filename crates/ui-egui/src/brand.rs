@@ -39,12 +39,13 @@ pub const ACCENT_DARK: [u8; 3] = [0x9D, 0x97, 0xFF];
 
 /// The Gradespace look: every surface, line, text and accent colour in light and dark, and the
 /// corner shapes. One file, so the brand is changed in one place; `craft-theme check` validates it.
-pub fn theme() -> std::sync::Arc<craft::theme::ThemeDef> {
-    static THEME: std::sync::LazyLock<std::sync::Arc<craft::theme::ThemeDef>> = std::sync::LazyLock::new(|| {
-        let file = craft::theme::format::parse(include_bytes!("gradespace-theme.json")).expect("the Gradespace theme file is valid");
-        std::sync::Arc::new(file.theme)
+/// `None` only if the file built into the app does not parse, which a test rules out; the app then
+/// keeps the library's own look.
+pub fn theme() -> Option<std::sync::Arc<craft::theme::ThemeDef>> {
+    static THEME: std::sync::LazyLock<Option<std::sync::Arc<craft::theme::ThemeDef>>> = std::sync::LazyLock::new(|| {
+        craft::theme::format::parse(include_bytes!("gradespace-theme.json")).ok().map(|file| std::sync::Arc::new(file.theme))
     });
-    std::sync::Arc::clone(&THEME)
+    THEME.clone()
 }
 
 /// Whether the interface offers a community chat. Upstream's buttons open upstream's Discord, where
@@ -94,6 +95,11 @@ pub fn shown(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_gradespace_theme_file_is_valid() {
+        assert!(theme().is_some());
+    }
 
     #[test]
     fn upstream_names_become_ours() {

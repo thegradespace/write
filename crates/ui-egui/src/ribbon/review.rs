@@ -186,6 +186,21 @@ pub(super) fn review(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .arrangement(Arrangement::Stacked)
             .show(ui);
     });
+    // Gradespace Write: the two halves of the Assistant pane.
+    row.group(RibbonGroup::new("review.assistant", tl!("Assistant").to_string(), IconId::new("robot").into()), |ui| {
+        Button::command(CommandRef::with_params("ui.dialog", json!({"name": "assistant", "mode": "assist"})))
+            .label(tl!("Assist").to_string())
+            .icon(IconId::new("robot"))
+            .tooltip(tl!("Check, shorten or rewrite your text. Nothing changes until you accept it").to_string())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        Button::command(CommandRef::with_params("ui.dialog", json!({"name": "assistant", "mode": "coach"})))
+            .label(tl!("Coach").to_string())
+            .icon(IconId::new("comment"))
+            .tooltip(tl!("Feedback and questions from Gradespace Coach. It never writes for you").to_string())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+    });
     row.group(RibbonGroup::new("review.ink", tl!("Ink").to_string(), IconId::new("hideInk").into()), |ui| {
         ToggleButton::command(CommandRef::new("review.hideInk"))
             .label(tl!("Hide\nInk").to_string())

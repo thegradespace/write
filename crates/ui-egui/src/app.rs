@@ -134,6 +134,7 @@ impl WordApp {
             quit_recheck: false,
             autosave: true,
             zotero: zotero::ZoteroLink::default(),
+            assistant: crate::assistant::AssistantPane::default(),
             ctx: None,
             ime_origin: false,
             user_origin: false,
@@ -225,10 +226,12 @@ impl WordApp {
             .scale(self.ui.interface_size.scale(self.native_scale, self.auto_scale_limit))
             .direction(direction)
             .mode(self.ui.theme.mode())
-            .library_theme(crate::brand::theme())
             .wheel_speed(WheelSpeed::new(line, point))
             .alt_code_pages(AltCodePages::new(ansi, oem))
             .set(ComponentSet::Productivity);
+        if let Some(theme) = crate::brand::theme() {
+            env = env.library_theme(theme);
+        }
         env.motion = self.ui.animations.motion_drawn(self.software_drawing);
         env.sizes = std::sync::Arc::clone(&APP_SIZES);
         env
@@ -434,6 +437,7 @@ impl WordApp {
             }
         }
         zotero::poll(self, ctx);
+        crate::assistant::poll(self);
         read_aloud::poll(self, ctx);
         self.clear_stale_change_picture();
         let _ = self.poll_file_dialog();

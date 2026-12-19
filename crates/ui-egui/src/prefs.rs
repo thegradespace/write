@@ -176,6 +176,9 @@ pub struct Prefs {
     /// to, and what `wordcraft-cli mcp` does while the app is closed ([`crate::agents`]). Saved as
     /// the `integrations` section, which `wordcraft-cli mcp` reads too. Agents can't change it.
     pub integrations: craft::automation::agents::AgentSettings,
+    /// The Assistant pane: who answers, the half last used, the coach's tone, and whether to ask
+    /// before sending. Never a key: those stay in the keychain.
+    pub assistant: crate::assistant::AssistantPrefs,
 }
 
 impl Default for Prefs {
@@ -239,6 +242,7 @@ impl Default for Prefs {
             scroll_speed: ScrollSpeed::default(),
             touchpad_scroll_speed: ScrollSpeed::default(),
             integrations: craft::automation::agents::AgentSettings::default(),
+            assistant: crate::assistant::AssistantPrefs::default(),
         }
     }
 }

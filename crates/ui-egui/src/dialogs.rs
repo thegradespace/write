@@ -60,6 +60,11 @@ fn route(app: &mut WordApp, name: &str, params: &Value, parent: Option<DialogId>
             app.restrict.open = true;
             None
         }
+        // Nor is the Assistant pane.
+        "assistant" => {
+            crate::assistant::open(app, params);
+            None
+        }
         "fontDownload" => crate::font_download::open(app, name, params, parent),
         "font" => font::open(app, name, params, parent),
         // Gradespace Write: the handwriting list and the pad.

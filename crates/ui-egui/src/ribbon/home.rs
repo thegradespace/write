@@ -630,11 +630,19 @@ pub(super) fn home(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .show(ui);
     });
     // Gradespace Write: write your own handwriting and use it as a font.
-    row.group(ribbon_group("handwriting", "Handwriting", "pen", None), |ui| {
+    row.group(ribbon_group("handwriting", "Gradespace", "pen", None), |ui| {
         Button::command(CommandRef::with_params("ui.dialog", json!({"name": "handwriting"})))
             .icon(IconId::new("pen"))
             .label(tl!("Handwriting").to_string())
             .tooltip(tl!("Write each character once and type in your own handwriting").to_string())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        // The Assistant pane shares the group: a group of its own costs the Styles gallery its
+        // tiles on a 1440-point window.
+        Button::command(CommandRef::with_params("ui.dialog", json!({"name": "assistant"})))
+            .icon(IconId::new("robot"))
+            .label(tl!("Assistant").to_string())
+            .tooltip(tl!("Open Assist and Gradespace Coach").to_string())
             .arrangement(Arrangement::Stacked)
             .show(ui);
     });

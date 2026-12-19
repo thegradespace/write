@@ -72,6 +72,7 @@ mod save_types;
 pub mod screen_text;
 pub mod scroll;
 pub use scroll::ScrollSpeed;
+pub mod assistant;
 pub mod desktop_theme; // owed by ribbon batch 2 (S-L348)
 pub mod system_clipboard;
 pub mod table_mouse;
@@ -522,6 +523,8 @@ pub struct WordApp {
     pub(crate) outline_prev_tab: Option<String>,
     /// Zotero commands in flight (`ui.zotero.*`).
     pub zotero: zotero::ZoteroLink,
+    /// The Assistant pane: Assist and Gradespace Coach.
+    pub(crate) assistant: assistant::AssistantPane,
     /// The egui context, once the first frame has run (background work wakes the UI with it).
     pub(crate) ctx: Option<egui::Context>,
     /// Whether the current command was entered by an input method's own transaction. The engine

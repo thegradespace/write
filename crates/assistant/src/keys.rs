@@ -1,7 +1,7 @@
 //! API keys live in the operating system's keychain and nowhere else: not in settings, not in
 //! logs, not in a file of ours.
 
-use crate::{Provider, Secret};
+use crate::{KeyStore, Provider, Secret};
 
 /// The keychain item's service name.
 pub const SERVICE: &str = "Gradespace Write";
@@ -37,5 +37,23 @@ pub fn remove(provider: Provider) -> Result<(), String> {
     match entry(provider)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(e.to_string()),
+    }
+}
+
+/// The operating system's keychain.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Keychain;
+
+impl KeyStore for Keychain {
+    fn read(&self, provider: Provider) -> Result<Option<Secret>, String> {
+        read(provider)
+    }
+
+    fn store(&self, provider: Provider, key: &Secret) -> Result<(), String> {
+        store(provider, key)
+    }
+
+    fn remove(&self, provider: Provider) -> Result<(), String> {
+        remove(provider)
     }
 }
