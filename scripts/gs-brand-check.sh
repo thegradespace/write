@@ -36,6 +36,16 @@ if [ -n "$links" ]; then bad "links to upstream's website or chat remain:"; echo
 if grep -qE 'set_startup_update_check\(true\)' apps/wordcraft/src/main.rs; then bad "apps/wordcraft turns upstream's update check on at start"; else ok "start-up update check is off"; fi
 if grep -q 'fn gradespace_check' crates/ui-egui/src/updates_ui.rs 2>/dev/null; then ok "manual update check is answered locally"; else bad "manual update check still asks upstream's servers"; fi
 
+# The update dialog names its app, publisher and repository from UPDATE_APP; a field left out is
+# lent by upstream's entry (developer "ArtCraft", repo storytold/wordcraft).
+update_app=$(sed -n '/^pub const UPDATE_APP/,/^};/p' crates/ui-egui/src/lib.rs)
+missing=""
+for field in name repo developer bundle_id_override; do
+  echo "$update_app" | grep -qE "^\s+$field:" || missing="$missing $field"
+done
+if [ -n "$update_app" ] && [ -z "$missing" ] && ! echo "$update_app" | grep -q 'storytold/'; then ok "update dialog names Gradespace Write, Gradespace Ltd and our repository"
+else bad "UPDATE_APP in crates/ui-egui/src/lib.rs inherits upstream's${missing:- fields}"; fi
+
 # 5. The Mac bundle is ours.
 plist=packaging/macos/Info.plist.in
 if grep -q '<string>Gradespace Write</string>' "$plist" && grep -q '<string>com.gradespace.write</string>' "$plist" && ! grep -q 'ai.storyteller' "$plist"; then

@@ -5,12 +5,17 @@
 //! the menus, ribbon, shortcuts, control channel and MCP all reach the same behaviour.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
-/// WordCraft as craft-update knows it, with its 128 px icon and accent colour: the update
-/// prompt shows both, and an AppImage's menu entry gets the icon.
+/// Gradespace Write as craft-update knows it: our name, publisher, repository and bundle id, with
+/// the 128 px icon and the brand blue. The update prompt shows them, and an AppImage's menu entry
+/// gets the icon. Every field upstream's entry would otherwise lend us names upstream.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
+    name: brand::PRODUCT,
+    repo: "thegradespace/write",
+    developer: brand::COMPANY,
+    bundle_id_override: Some(os_window::APP_ID),
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/com.gradespace.write.png")),
-    accent: Some([0x3f, 0x5f, 0xe0]),
+    accent: Some(brand::ACCENT_LIGHT),
     ..craft::update::suite::WORDCRAFT
 };
 

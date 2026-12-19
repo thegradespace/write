@@ -16,6 +16,10 @@ pub(crate) struct Runtime {
     /// The desktop app turns the check at start on; tests and the web build leave it off.
     #[cfg(not(target_arch = "wasm32"))]
     startup_check: bool,
+    /// Whether the updater is still Gradespace's own answer (`gradespace_check`): Help ▸ Check
+    /// for Updates then says where updates come from instead of reporting a check.
+    #[cfg(not(target_arch = "wasm32"))]
+    gradespace_updates: bool,
     /// How many times the test stub answered a check (see `stub_update_check`).
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) stub_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -29,6 +33,8 @@ impl Default for Runtime {
             updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_translator(translate).with_source(gradespace_check()),
             #[cfg(not(target_arch = "wasm32"))]
             startup_check: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            gradespace_updates: true,
             #[cfg(all(test, not(target_arch = "wasm32")))]
             stub_calls: Default::default(),
         }
@@ -56,6 +62,7 @@ impl WordApp {
     pub fn disable_self_update(&mut self) {
         let rt = &mut self.updates_rt;
         rt.startup_check = false;
+        rt.gradespace_updates = false;
         rt.updater = Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_translator(translate).with_source(refused_check());
     }
 
@@ -66,6 +73,7 @@ impl WordApp {
     pub fn use_launcher_updates(&mut self) {
         let rt = &mut self.updates_rt;
         rt.startup_check = false;
+        rt.gradespace_updates = false;
         rt.updater = Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_translator(translate).with_source(launcher_check());
     }
 
@@ -75,6 +83,7 @@ impl WordApp {
     pub(crate) fn stub_update_check(&mut self) {
         let rt = &mut self.updates_rt;
         rt.startup_check = false;
+        rt.gradespace_updates = false;
         let calls = rt.stub_calls.clone();
         rt.updater =
             Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_translator(translate).with_source(std::sync::Arc::new(move || {
@@ -103,7 +112,8 @@ fn refused_check() -> craft::update::updater::CheckSource {
 
 /// Gradespace Write: the answer to every update check. Upstream's updater would fetch upstream's
 /// release and replace this program with it, so the check is answered here and nothing is
-/// contacted. Gradespace's own update channel replaces this.
+/// contacted. Gradespace's own update channel replaces this. Help ▸ Check for Updates does not
+/// reach it: [`check`] shows [`gradespace_notice`] instead, so nothing reads as a failure.
 #[cfg(not(target_arch = "wasm32"))]
 fn gradespace_check() -> craft::update::updater::CheckSource {
     let why = "This copy of Gradespace Write does not update itself. New versions come from Gradespace.".to_string();
@@ -117,10 +127,26 @@ fn launcher_check() -> craft::update::updater::CheckSource {
     std::sync::Arc::new(move || Err(why.clone().into()))
 }
 
-/// Help ▸ Check for Updates. The result dialog opens from [`run`] while the updater has a status.
+/// What Help ▸ Check for Updates says in the Gradespace build: the version, and that updates come
+/// from Gradespace. A plain notice, since nothing failed.
+#[cfg(not(target_arch = "wasm32"))]
+fn gradespace_notice() -> craft::ui::dialog::Alert<'static> {
+    let message = crate::i18n::fmt(
+        tl!("Gradespace Write {version}. Updates come from Gradespace; this copy does not update itself. New versions are at thegradespace.com."),
+        &[("version", env!("CARGO_PKG_VERSION"))],
+    );
+    craft::ui::dialog::Alert::new(tl!("Check for Updates").to_string(), message)
+}
+
+/// Help ▸ Check for Updates. The result dialog opens from [`run`] while the updater has a status;
+/// in the Gradespace build, which never checks, a notice says where updates come from.
 pub(crate) fn check(app: &mut WordApp) {
     #[cfg(not(target_arch = "wasm32"))]
-    app.updates_rt.updater.check_now();
+    if app.updates_rt.gradespace_updates {
+        app.dialog_host.open(craft::ui::dialog::HostedAlert::new(gradespace_notice()));
+    } else {
+        app.updates_rt.updater.check_now();
+    }
     #[cfg(target_arch = "wasm32")]
     {
         let alert =
@@ -236,6 +262,26 @@ mod tests {
         let status = app.updates_rt.updater.status();
         assert!(matches!(status, Status::Failed(why) if why.contains("another program's AppImage")), "{status:?}");
         assert!(!app.updates_rt.updater.prompt_open(), "no update offered");
+    }
+
+    /// Help ▸ Check for Updates in the Gradespace build is a plain notice: no check runs, so no
+    /// failure is reported and the update dialog stays closed.
+    #[test]
+    fn the_gradespace_build_says_where_updates_come_from() {
+        let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        super::check(&mut app);
+        assert!(app.dialog_host.is_open::<craft::ui::dialog::HostedAlert>(), "the notice opens");
+        assert_eq!(app.updates_rt.updater.status(), &Status::Idle, "no check ran");
+        super::run(&mut app);
+        assert!(!app.dialog_host.is_open::<UpdateCheckDialog>(), "the update dialog stays closed");
+    }
+
+    /// The update dialog names us as the publisher and our repository, not upstream's.
+    #[test]
+    fn the_update_app_is_published_by_gradespace() {
+        assert_eq!(crate::UPDATE_APP.developer, crate::brand::COMPANY);
+        assert_eq!(crate::UPDATE_APP.name, crate::brand::PRODUCT);
+        assert!(crate::UPDATE_APP.repo.starts_with("thegradespace/"), "{}", crate::UPDATE_APP.repo);
     }
 
     /// The first start after an update reports what it came to without a menu click: the check at
