@@ -293,6 +293,8 @@ impl<'a> OptionsModel<'a> {
                 ("accessibility.readAloudSpeed", Float(f64::from(default_of(&self.app.session.read_aloud).rate()))),
                 ("accessibility.skipCitations", Bool(default_of(&self.app.session.read_aloud).skip_citations)),
             ],
+            // Reset puts back the question before sending and Claude; saved keys are kept.
+            "assistant" => vec![("assistant.askFirst", Bool(true)), ("assistant.provider", Choice("claude".to_string()))],
             "advanced" => vec![
                 ("advanced.typingReplacesSelection", Bool(prefs.typing_replaces_selection)),
                 ("advanced.insertKeyOvertype", Bool(prefs.insert_key_overtype)),
@@ -669,6 +671,11 @@ impl PreferencesModel for OptionsModel<'_> {
             ("general.paperColor", Choice(c)) => self.run("view.paperColor", json!({"value": c})),
             ("general.textSmoothing", Choice(c)) => self.run("view.textSmoothing", json!({"value": c})),
             ("general.miniToolbar", Bool(v)) => self.app.ui.mini_toolbar = v,
+            ("assistant.askFirst", Bool(v)) => self.app.ui.assistant.ask_first = v,
+            ("assistant.provider", Choice(c)) => {
+                self.app.ui.assistant.provider =
+                    if c == "openai" { wordcraft_assistant::Provider::OpenAi } else { wordcraft_assistant::Provider::Claude };
+            }
             ("general.showCommunity", Bool(v)) => self.app.ui.show_discord = v,
             ("general.fontDownloadNotice", Bool(v)) => self.app.ui.font_download_notice = v,
             ("general.darkPage", Bool(v)) => self.run("view.darkMode", json!({"value": v})),

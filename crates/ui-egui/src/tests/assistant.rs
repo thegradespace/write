@@ -169,7 +169,7 @@ fn with_no_key_the_pane_points_at_options_and_sends_nothing() {
     assert!(h.query_all_by_label("Add a key in Options > Assistant.").next().is_some());
     assert!(h.query_by_label("Coach mode: your text is never changed").is_some());
     assert!(h.query_by_label("Read my writing").is_some());
-    assert!(h.query_by_label("The same problems in every style. Only the tone changes.").is_some());
+    assert!(h.query_by_label("Tone").is_some());
 }
 
 #[test]
@@ -261,4 +261,142 @@ fn accept_all_applies_every_real_suggestion_with_no_leftovers() {
     assistant::accept_all(&mut a);
     let after = text(&mut a);
     assert!(after.starts_with("\u{201c}It\u{2019}s a beautiful morning") && after.contains("12\u{a0}kg") && after.contains('\u{1F381}'), "{after}");
+}
+
+#[test]
+fn the_question_before_sending_says_what_leaves_and_counts_all_of_it() {
+    let (mut a, _) = app_with("One two three four five.", CHECK);
+    assistant::ask(&mut a, Task::Ask("what comes next".into()), None);
+    let asked = assistant::sending(a.assistant.planned.as_ref().unwrap());
+    assert!(asked.contains("whole document") && asked.contains("Claude"), "{asked}");
+    // The five words of text and the three of the question: eight in all, not five.
+    assert!(asked.contains("8 words"), "{asked}");
+
+    a.assistant.planned = None;
+    a.run("select.all", json!({})).unwrap();
+    assistant::ask(&mut a, Task::Check, None);
+    let asked = assistant::sending(a.assistant.planned.as_ref().unwrap());
+    assert!(asked.contains("your selection") && !asked.contains("whole document"), "{asked}");
+}
+
+#[test]
+fn reset_on_the_assistant_page_puts_back_the_question_and_keeps_the_key() {
+    let (mut a, _) = app_with("Text.", CHECK);
+    a.ui.assistant.ask_first = false;
+    a.ui.assistant.provider = Provider::OpenAi;
+    {
+        use craft::ui::patterns::preferences::PreferencesModel as _;
+        crate::options::OptionsModel::new(&mut a, 1.0, true).reset_page("assistant");
+    }
+    assert!(a.ui.assistant.ask_first);
+    assert_eq!(a.ui.assistant.provider, Provider::Claude);
+    assert!(a.assistant.keys.read(Provider::Claude).unwrap().is_some(), "the saved key stays");
+}
+
+fn select(a: &mut WordApp, from: usize, to: usize) {
+    a.session.sel = wordcraft_engine::Selection { anchor: wordcraft_doc::Pos::body(0, from), focus: wordcraft_doc::Pos::body(0, to) };
+}
+
+const TEH: &str = r#"[{"kind":"spelling","original":"teh","replacement":"the","why":"Spelling."}]"#;
+
+#[test]
+fn a_suggestion_changes_the_words_in_what_was_sent_not_an_earlier_copy() {
+    let (mut a, _) = app_with("", TEH);
+    a.run("text.insert", json!({"text": "Keep teh first. Fix teh second.", "raw": true})).unwrap();
+    a.ui.assistant.ask_first = false;
+    // Only the second sentence is sent.
+    select(&mut a, 16, 31);
+    assert_eq!(a.session.selected_text(), "Fix teh second.");
+    assistant::ask(&mut a, Task::Check, None);
+    settle(&mut a);
+    assert!(assistant::accept(&mut a, 0));
+    assert_eq!(text(&mut a).trim_end(), "Keep teh first. Fix the second.", "the earlier copy outside the selection is left alone");
+}
+
+#[test]
+fn the_find_dialogs_options_do_not_change_what_a_suggestion_matches_and_are_kept() {
+    let (mut a, _) = app_with("I will recieve it.", CHECK);
+    a.ui.assistant.ask_first = false;
+    // The writer last searched with regular expressions and whole words on.
+    a.run("edit.find", json!({"text": "r.c", "regex": true, "wholeWord": true})).unwrap();
+    assistant::ask(&mut a, Task::Check, None);
+    settle(&mut a);
+    assert!(assistant::accept(&mut a, 0));
+    assert_eq!(text(&mut a).trim_end(), "I will receive it.");
+    assert!(a.session.find.regex && a.session.find.whole_word && a.session.find.query == "r.c", "the Find dialog keeps the writer's search");
+}
+
+#[test]
+fn a_suggestion_replaces_its_words_even_when_typing_does_not_replace_a_selection() {
+    let (mut a, _) = app_with("I will recieve it.", CHECK);
+    a.ui.assistant.ask_first = false;
+    a.session.prefs.typing_replaces_selection = false;
+    assistant::ask(&mut a, Task::Check, None);
+    settle(&mut a);
+    assert!(assistant::accept(&mut a, 0));
+    assert_eq!(text(&mut a).trim_end(), "I will receive it.", "no doubled word");
+    assert!(!a.session.prefs.typing_replaces_selection, "the writer's option is put back");
+}
+
+#[test]
+fn answers_about_one_document_never_land_in_another() {
+    let (mut a, _) = app_with("I will recieve it.", CHECK);
+    // Asked here, sent after switching to a new document: the question is dropped.
+    assistant::ask(&mut a, Task::Check, None);
+    a.run("file.new", json!({})).unwrap();
+    a.run("text.insert", json!({"text": "I will recieve it too."})).unwrap();
+    assert!(!assistant::same_document(&mut a));
+    assert!(a.assistant.planned.is_none(), "the question about the other document is gone");
+
+    // Cards on show from another document are forgotten, and Accept does nothing.
+    let (mut a, _) = app_with("I will recieve it.", CHECK);
+    a.ui.assistant.ask_first = false;
+    assistant::ask(&mut a, Task::Check, None);
+    settle(&mut a);
+    a.run("file.new", json!({})).unwrap();
+    a.run("text.insert", json!({"text": "I will recieve it too."})).unwrap();
+    assert!(!assistant::accept(&mut a, 0));
+    assert!(a.assistant.cards.is_empty());
+    assert_eq!(text(&mut a).trim_end(), "I will recieve it too.");
+}
+
+#[test]
+fn accept_all_and_insert_below_are_one_undo_step_each() {
+    let two = r#"[{"kind":"spelling","original":"recieve","replacement":"receive","why":"Spelling."},
+{"kind":"spelling","original":"tomorow","replacement":"tomorrow","why":"Spelling."}]"#;
+    let (mut a, _) = app_with("I will recieve it tomorow.", two);
+    a.ui.assistant.ask_first = false;
+    let before = text(&mut a);
+    assistant::ask(&mut a, Task::Check, None);
+    settle(&mut a);
+    assistant::accept_all(&mut a);
+    assert_eq!(text(&mut a).trim_end(), "I will receive it tomorrow.");
+    a.run("edit.undo", json!({})).unwrap();
+    assert_eq!(text(&mut a), before, "one undo takes back every accepted suggestion");
+
+    // Add to outline puts the answer below as a new paragraph; one undo leaves no blank line.
+    let (mut a, _) = app_with("Opening line.", r#"{"question":"Who is it for?"}"#);
+    a.ui.assistant.ask_first = false;
+    let before = text(&mut a);
+    a.assistant.grow.question = Some("Who is it for?".into());
+    a.assistant.grow.answer = "Parents of Year 9.".into();
+    assistant::add_to_outline(&mut a, None);
+    assert!(text(&mut a).contains("Parents of Year 9."), "{}", text(&mut a));
+    a.run("edit.undo", json!({})).unwrap();
+    assert_eq!(text(&mut a), before, "one undo removes the answer and its paragraph");
+}
+
+#[test]
+fn a_coach_note_whose_words_are_gone_is_not_pinned_elsewhere() {
+    let (mut a, _) = app_with("I will recieve the parcel tomorrow.", FIXES);
+    a.ui.assistant.ask_first = false;
+    assistant::ask(&mut a, Task::Feedback(Tone::Calm), None);
+    settle(&mut a);
+    a.run("select.all", json!({})).unwrap();
+    a.run("text.insert", json!({"text": "Completely rewritten."})).unwrap();
+    let comments = |a: &mut WordApp| a.run("review.comments", json!({})).unwrap().to_string();
+    assistant::accept_fix(&mut a, 0);
+    assert!(!a.assistant.fixes[0].accepted);
+    assert!(!comments(&mut a).contains("Say why it matters first."), "no comment on unrelated words");
+    assert!(a.assistant.message.is_some());
 }

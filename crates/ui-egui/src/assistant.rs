@@ -73,6 +73,8 @@ pub(crate) struct Planned {
     pub provider: Provider,
     /// A connection test from Options, which shows its result there.
     pub test: bool,
+    /// The document the text came from, so the answer can only land there.
+    pub document: u64,
 }
 
 pub(crate) struct Running {
@@ -122,6 +124,10 @@ pub(crate) struct AssistantPane {
     pub keys: Arc<dyn KeyStore>,
     /// Requests sent since the app started. Tests read it.
     pub sent: usize,
+    /// The document and the part of it the cards and fixes on show are about.
+    pub about: Option<(u64, Scope)>,
+    /// The next change joins the previous one's undo step (Accept all, Insert below).
+    pub join_next: bool,
 }
 
 impl Default for AssistantPane {
@@ -145,6 +151,8 @@ impl Default for AssistantPane {
             transport: live_transport(),
             keys: live_keys(),
             sent: 0,
+            about: None,
+            join_next: false,
         }
     }
 }
@@ -300,7 +308,8 @@ pub(crate) fn ask(app: &mut WordApp, task: Task, ctx: Option<&egui::Context>) {
         app.assistant.message = Some(tl!("Select the text to rewrite first.").to_string());
         return;
     }
-    let planned = Planned { request: Request { task, text }, scope, provider: app.ui.assistant.provider, test: false };
+    let document = app.session.document_id();
+    let planned = Planned { request: Request { task, text }, scope, provider: app.ui.assistant.provider, test: false, document };
     if app.ui.assistant.ask_first {
         app.assistant.planned = Some(planned);
     } else {
@@ -339,7 +348,9 @@ fn send(app: &mut WordApp, planned: Planned, ctx: Option<&egui::Context>) {
         }),
     );
     app.assistant.sent += 1;
-    app.assistant.running = Some(Running { planned, document: app.session.document_id(), done: done_rx });
+    // The document the text was taken from, not the one on show when Send was pressed.
+    let document = planned.document;
+    app.assistant.running = Some(Running { planned, document, done: done_rx });
 }
 
 /// Stop: the answer, when it comes, is thrown away.
@@ -371,6 +382,9 @@ fn finish(app: &mut WordApp, planned: &Planned, result: Result<Outcome, Error>) 
         return;
     }
     let task = planned.request.task.clone();
+    if result.is_ok() {
+        st.about = Some((planned.document, planned.scope.clone()));
+    }
     match result {
         Err(error) => st.error = Some(error),
         Ok(Outcome::Suggestions(found)) => {
@@ -397,22 +411,85 @@ fn changed() -> String {
     tl!("This part of the document has changed. Run the check again.").to_string()
 }
 
-/// Selects the first place `text` appears, exactly as written. `false` when it is not there.
-fn select_text(app: &mut WordApp, text: &str) -> bool {
-    let found = app.run("edit.find", json!({"text": text, "matchCase": true, "special": false}));
-    let Ok(found) = found else { return false };
-    let Some(first) = found.get("matches").and_then(Value::as_array).and_then(|m| m.first()) else { return false };
-    app.run("select.range", json!({"anchor": first["start"], "focus": first["end"]})).is_ok()
+/// When the document on show is not the one the cards are about, forgets them, so nothing
+/// from one document can be put into another. `true` when what is on show belongs here.
+pub(crate) fn same_document(app: &mut WordApp) -> bool {
+    let here = app.session.document_id();
+    let planned_elsewhere = app.assistant.planned.as_ref().is_some_and(|p| p.document != here && !p.test);
+    let about_elsewhere = app.assistant.about.as_ref().is_some_and(|(document, _)| *document != here);
+    if planned_elsewhere {
+        app.assistant.planned = None;
+    }
+    if about_elsewhere {
+        let st = &mut app.assistant;
+        st.cards.clear();
+        st.fixes.clear();
+        st.grow = Grow::default();
+        st.message = None;
+        st.error = None;
+        st.about = None;
+    }
+    !(planned_elsewhere || about_elsewhere)
 }
 
+/// Selects the first place `text` appears, exactly as written, inside the part of the document
+/// the answer is about. `false` when it is not there. None of the Find dialog's options apply,
+/// and the Find dialog keeps what the writer last searched for.
+fn select_text(app: &mut WordApp, text: &str) -> bool {
+    // Where to look: the part that was sent.
+    let within = match app.assistant.about.as_ref().map(|(_, scope)| scope.clone()) {
+        Some(Scope::Selection { anchor, focus }) => {
+            if app.run("select.range", json!({"anchor": anchor, "focus": focus})).is_err() {
+                return false;
+            }
+            Some(app.session.sel.ordered())
+        }
+        _ => None,
+    };
+    match &within {
+        Some((start, _)) => app.session.sel = wordcraft_engine::Selection::caret(start.clone()),
+        // The whole document's text is the body's, so the search starts at the body's top.
+        None => app.session.sel = wordcraft_engine::Selection::caret(wordcraft_doc::Pos::body(0, 0)),
+    }
+    let kept = app.session.find.clone();
+    let exact = json!({
+        "text": text, "matchCase": true, "special": false, "regex": false, "wildcards": false, "wholeWord": false,
+        "matchPrefix": false, "matchSuffix": false, "ignorePunct": false, "ignoreSpace": false,
+    });
+    let found = app.run("edit.find", exact).ok().and_then(|f| f.get("count").and_then(Value::as_u64)).unwrap_or(0) > 0;
+    app.session.find = kept;
+    if !found || app.session.selected_text() != text {
+        return false;
+    }
+    // edit.find wraps round to the first match in the story; it must lie inside what was sent.
+    match within {
+        Some((start, end)) => {
+            let (a, b) = app.session.sel.ordered();
+            a >= start && b <= end
+        }
+        None => true,
+    }
+}
+
+/// Puts `text` in place of the selection, whatever Options says typing does to a selection.
 fn insert(app: &mut WordApp, text: &str) -> bool {
     let paragraphs = text.contains('\n');
-    app.run("text.insert", json!({"text": text, "raw": true, "paragraphs": paragraphs})).is_ok()
+    let typing_replaces = app.session.prefs.typing_replaces_selection;
+    app.session.prefs.typing_replaces_selection = true;
+    if std::mem::take(&mut app.assistant.join_next) {
+        app.session.join_next_undo();
+    }
+    let done = app.run("text.insert", json!({"text": text, "raw": true, "paragraphs": paragraphs})).is_ok();
+    app.session.prefs.typing_replaces_selection = typing_replaces;
+    done
 }
 
 /// Accept on card `at`: the change goes into the document as one undo step, and the card goes.
 /// When the words it was about are no longer there, nothing changes and the pane says so.
 pub(crate) fn accept(app: &mut WordApp, at: usize) -> bool {
+    if !same_document(app) {
+        return false;
+    }
     let Some(card) = app.assistant.cards.get(at).cloned() else { return false };
     let done = match &card {
         Card::Suggestion(s) => select_text(app, &s.original) && insert(app, &s.replacement),
@@ -432,30 +509,54 @@ pub(crate) fn accept(app: &mut WordApp, at: usize) -> bool {
     done
 }
 
-/// Accept all: every suggestion that still fits, one after another.
+/// Accept all: every suggestion that still fits, as one undo step.
 pub(crate) fn accept_all(app: &mut WordApp) {
     let mut at = 0;
+    let mut first = true;
     while at < app.assistant.cards.len() {
-        if !matches!(app.assistant.cards[at], Card::Suggestion(_)) || !accept(app, at) {
+        // Each change after the first joins the first one's undo step, right before it goes in.
+        app.assistant.join_next = !first;
+        if matches!(app.assistant.cards[at], Card::Suggestion(_)) && accept(app, at) {
+            first = false;
+        } else {
             at += 1;
         }
     }
+    app.assistant.join_next = false;
 }
 
-/// Insert below: the text goes in as new paragraphs after the caret's paragraph.
-fn insert_below(app: &mut WordApp, text: &str) {
+/// Insert below: the text goes in as new paragraphs after the caret's paragraph, as one undo
+/// step. When it cannot, the document is put back as it was.
+fn insert_below(app: &mut WordApp, text: &str) -> bool {
+    if !same_document(app) {
+        return false;
+    }
+    let snapshot = app.session.edit_snapshot();
     let _ = app.run("caret.paragraphEnd", json!({}));
-    let _ = app.run("text.newParagraph", json!({}));
-    insert(app, text);
+    let made = app.run("text.newParagraph", json!({})).is_ok();
+    app.assistant.join_next = true;
+    if made && insert(app, text) {
+        return true;
+    }
+    app.session.restore(snapshot);
+    false
 }
 
 /// Accept on Coach fix `at`: the note becomes a comment on the words it quotes. The document's
 /// text does not change.
 pub(crate) fn accept_fix(app: &mut WordApp, at: usize) {
+    if !same_document(app) {
+        return;
+    }
     let Some(card) = app.assistant.fixes.get(at).cloned() else { return };
     let before = app.run("document.selection", json!({})).unwrap_or_default();
-    if !card.fix.quote.is_empty() {
-        select_text(app, &card.fix.quote);
+    if !card.fix.quote.is_empty() && !select_text(app, &card.fix.quote) {
+        // The note must not be pinned to whatever happens to be under the caret.
+        if before.get("anchor").is_some() {
+            let _ = app.run("select.range", json!({"anchor": before["anchor"], "focus": before["focus"]}));
+        }
+        app.assistant.message = Some(tl!("The words this note is about are no longer in the document, so it was not added.").to_string());
+        return;
     }
     let note = format!("{}: {}", card.fix.title, card.fix.note);
     match app.run("review.newComment", json!({"text": note})) {
@@ -474,7 +575,10 @@ pub(crate) fn add_to_outline(app: &mut WordApp, ctx: Option<&egui::Context>) {
     if answer.is_empty() {
         return;
     }
-    insert_below(app, &answer);
+    if !insert_below(app, &answer) {
+        app.assistant.message = Some(tl!("The answer could not be added here. Try again with the caret in the document.").to_string());
+        return;
+    }
     next_question(app, answer, ctx);
 }
 
@@ -527,6 +631,7 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui) {
         Text::new(tl!("The assistant is not available in the browser yet.")).show(ui);
         return;
     }
+    same_document(app);
     if !app.assistant.saved.read {
         refresh_saved(app);
     }
@@ -547,14 +652,6 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui) {
         Mode::Assist => assist(app, ui),
         Mode::Coach => coach(app, ui),
     }
-    progress(app, ui);
-    if let Some(message) = app.assistant.message.clone() {
-        Notice::new(NoticeTone::Info, message).show(ui);
-    }
-    if let Some(error) = app.assistant.error.clone() {
-        let text = if error == Error::NoKey { tl!("Add a key in Options > Assistant.") } else { tl!(error.message()) };
-        Notice::new(NoticeTone::Bad, text.to_string()).show(ui);
-    }
     if app.ui.assistant.mode == Mode::Coach {
         Text::new(tl!("Coach mode: your text is never changed")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
     }
@@ -567,12 +664,23 @@ fn header(app: &WordApp, ui: &mut Ui) {
     Text::new(state).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
 }
 
+/// What the pane has to say now: the question before sending, the spinner, a notice or an error.
+/// Drawn under the buttons and above the cards, so it is in view whatever the cards' length.
+fn status(app: &mut WordApp, ui: &mut Ui) {
+    progress(app, ui);
+    if let Some(message) = app.assistant.message.clone() {
+        Notice::new(NoticeTone::Info, message).show(ui);
+    }
+    if let Some(error) = app.assistant.error.clone() {
+        let text = if error == Error::NoKey { tl!("Add a key in Options > Assistant.") } else { tl!(error.message()) };
+        Notice::new(NoticeTone::Bad, text.to_string()).show(ui);
+    }
+}
+
 /// The question before sending, the spinner while waiting, and Stop.
 fn progress(app: &mut WordApp, ui: &mut Ui) {
     if let Some(planned) = app.assistant.planned.clone() {
-        let words = wordcraft_assistant::word_count(&planned.request.text).to_string();
-        Notice::new(NoticeTone::Info, fmt(tl!("This sends {n} words to {provider}."), &[("n", &words), ("provider", planned.provider.label())]))
-            .show(ui);
+        Notice::new(NoticeTone::Info, sending(&planned)).show(ui);
         let mut go = None;
         Row::new().show(ui, |ui, _| {
             if Button::new(tl!("Send")).show(ui).clicked() {
@@ -634,6 +742,7 @@ fn assist(app: &mut WordApp, ui: &mut Ui) {
     if let Some(task) = task {
         ask(app, task, Some(ui.ctx()));
     }
+    status(app, ui);
     cards(app, ui);
 }
 
@@ -739,7 +848,11 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
             app.assistant.cards.remove(at);
         }
         Some(CardAction::Retry(task)) => ask(app, task, Some(ui.ctx())),
-        Some(CardAction::InsertBelow(text)) => insert_below(app, &text),
+        Some(CardAction::InsertBelow(text)) => {
+            if !insert_below(app, &text) {
+                app.assistant.message = Some(changed());
+            }
+        }
         Some(CardAction::Copy(text)) => ui.ctx().copy_text(text),
         None => {}
     }
@@ -763,8 +876,14 @@ fn coach(app: &mut WordApp, ui: &mut Ui) {
     }
     match app.assistant.coach_tab {
         CoachTab::Feedback => feedback(app, ui),
-        CoachTab::Grow => grow(app, ui),
-        CoachTab::Ideas => idea_bank(app, ui),
+        CoachTab::Grow => {
+            grow(app, ui);
+            status(app, ui);
+        }
+        CoachTab::Ideas => {
+            idea_bank(app, ui);
+            status(app, ui);
+        }
     }
 }
 
@@ -773,11 +892,15 @@ fn feedback(app: &mut WordApp, ui: &mut Ui) {
     if let Some(tone) = Segmented::new(tl!("Tone").to_string(), Bind::given(app.ui.assistant.tone), &tones).show(ui).value().copied() {
         app.ui.assistant.tone = tone;
     }
-    Text::new(tl!("The same problems in every style. Only the tone changes.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+    Text::new(tl!("The tone changes how the notes are put, not how strict the coach is. Each read is a fresh look, so the list can differ a little from one read to the next."))
+        .role(TypeRole::Caption)
+        .shade(Shade::Faint)
+        .show(ui);
     let busy = app.assistant.running.is_some();
     if Button::new(tl!("Read my writing")).enabled(!busy).show(ui).clicked() {
         ask(app, Task::Feedback(app.ui.assistant.tone), Some(ui.ctx()));
     }
+    status(app, ui);
     let shown = app.assistant.fixes.clone();
     if shown.is_empty() {
         return;
@@ -910,7 +1033,7 @@ pub(crate) fn options_page(app: &mut WordApp, ui: &mut Ui) -> bool {
         app.ui.assistant.ask_first = on;
         changed = true;
     }
-    let who = [Entry::new(Provider::Claude, tl!("Claude")), Entry::new(Provider::OpenAi, tl!("ChatGPT"))];
+    let who = [Entry::new(Provider::Claude, tl!("Claude")), Entry::new(Provider::OpenAi, tl!("OpenAI"))];
     if let Some(provider) = Segmented::new(tl!("Who answers").to_string(), Bind::given(app.ui.assistant.provider), &who).show(ui).value().copied() {
         app.ui.assistant.provider = provider;
         app.assistant.test_result = None;
@@ -923,18 +1046,25 @@ pub(crate) fn options_page(app: &mut WordApp, ui: &mut Ui) -> bool {
         .role(TypeRole::Caption)
         .shade(Shade::Faint)
         .show(ui);
+    Text::new(tl!("What you send goes straight from this computer to the service you chose, under your own account with it and its terms. Gradespace does not see it."))
+        .role(TypeRole::Caption)
+        .shade(Shade::Faint)
+        .show(ui);
     changed
 }
 
 fn provider_keys(app: &mut WordApp, ui: &mut Ui, provider: Provider) {
     let at = slot(provider);
     Section::fixed(tl!(provider.label()).to_string()).show(ui, |ui, _| {
-        if provider == Provider::Claude {
-            Text::new(tl!("Claude does not allow signing in with a Claude plan inside other apps, so a key is needed."))
-                .role(TypeRole::Caption)
-                .shade(Shade::Faint)
-                .show(ui);
-        }
+        let how = match provider {
+            Provider::Claude => tl!(
+                "Claude does not allow signing in with a Claude plan inside other apps, so a key is needed. Make one under API keys in the Claude Console; use is billed there, apart from any Claude plan."
+            ),
+            Provider::OpenAi => tl!(
+                "A ChatGPT plan does not include use from other apps, so a key is needed. Make one under API keys on OpenAI's API platform; use is billed there, apart from any ChatGPT plan."
+            ),
+        };
+        Text::new(how).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
         match app.assistant.saved.endings[at].clone() {
             Some(ending) => saved_key(app, ui, provider, &ending),
             None => {
@@ -960,7 +1090,8 @@ fn saved_key(app: &mut WordApp, ui: &mut Ui, provider: Provider, ending: &str) {
     if test {
         app.assistant.test_result = None;
         let request = Request { task: Task::Ping, text: String::new() };
-        send(app, Planned { request, scope: Scope::Document, provider, test: true }, Some(ui.ctx()));
+        let document = app.session.document_id();
+        send(app, Planned { request, scope: Scope::Document, provider, test: true, document }, Some(ui.ctx()));
     }
     if remove {
         remove_key(app, provider);
@@ -1068,4 +1199,23 @@ pub fn show_samples(app: &mut WordApp) {
     ];
     st.grow.question = Some("What should the reader feel when they finish?".to_owned());
     st.grow.answers = vec![(String::new(), String::new()); 2];
+}
+
+/// The question before sending: what will leave this computer, how much of it, and where to.
+/// The count is of all the writer's words that go: the text and any question, instruction or
+/// earlier answers, not only the selection.
+pub(crate) fn sending(planned: &Planned) -> String {
+    use wordcraft_assistant::word_count;
+    let request = &planned.request;
+    let theirs = match &request.task {
+        Task::Ask(extra) | Task::WriteUp(extra) => word_count(extra),
+        Task::Grow { answers } => answers.iter().map(|(q, a)| word_count(q) + word_count(a)).sum(),
+        _ => 0,
+    };
+    let words = (word_count(&request.text) + theirs).to_string();
+    let values = [("n", words.as_str()), ("provider", planned.provider.label())];
+    match planned.scope {
+        Scope::Selection { .. } => fmt(tl!("This sends your selection to {provider}: {n} words in all."), &values),
+        Scope::Document => fmt(tl!("Nothing is selected, so this sends the whole document to {provider}: {n} words in all."), &values),
+    }
 }

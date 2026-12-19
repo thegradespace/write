@@ -8,10 +8,12 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 
+use craft::theme::variant::Tone as NoticeTone;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::{Row, Stack};
+use craft::ui::notices::Notice;
 use craft::ui::runtime::env::Label;
 use craft::ui::style::TypeRole;
 use egui::{Color32, Rect, Sense, Ui, vec2};
@@ -22,6 +24,8 @@ use crate::i18n::fmt;
 
 /// The QR code's side, in points.
 const QR_SIDE: f32 = 156.0;
+/// How long the code is up without the iPad before the panel says what to check.
+const WAIT_BEFORE_HELP: std::time::Duration = std::time::Duration::from_secs(20);
 /// Light modules around the code, as a scanner expects.
 const QUIET: usize = 3;
 
@@ -33,6 +37,8 @@ pub(crate) struct IpadPanel {
     url: String,
     connected: bool,
     received: usize,
+    /// When the code was put up, to say what to check if the iPad never arrives.
+    since: Option<std::time::Instant>,
     /// Why the last pairing ended or could not start.
     note: Option<String>,
 }
@@ -65,12 +71,16 @@ pub(crate) fn pad_setup(pen: f32) -> PadSetup {
         write: tl!("Write {character}").to_string(),
         hint: tl!("Stand it on the line. Tall letters reach the top line; tails drop to the tail line.").to_string(),
         clear: tl!("Clear").to_string(),
+        undo: tl!("Undo stroke").to_string(),
         back: tl!("Back").to_string(),
         next: tl!("Next").to_string(),
         progress: tl!("{n} of {total}").to_string(),
         sending: tl!("Sending…").to_string(),
         saved: tl!("Saved on the Mac").to_string(),
         not_saved: tl!("Not saved. Check the Mac is still showing the QR code.").to_string(),
+        full: tl!("That is as much as one character can hold. Tap Undo stroke or Clear to change it.").to_string(),
+        cleared_saved: tl!("The Mac keeps the saved one until you write a new one.").to_string(),
+        unsaved_list: tl!("Not saved yet: {characters}. Go back to them and tap Next.").to_string(),
         finished: tl!("That was the last character. Finish on the Mac.").to_string(),
         refused: tl!("This link is already in use on another device. Start a new pairing on the Mac.").to_string(),
         pad: tl!("Writing pad for {character}").to_string(),
@@ -115,6 +125,7 @@ impl IpadPanel {
                 self.qr = pairing.qr();
                 self.url = pairing.url().to_string();
                 self.pairing = Some(Arc::new(pairing));
+                self.since = Some(std::time::Instant::now());
             }
             Err(StartError::NoNetwork) => {
                 self.note = Some(tl!("This Mac is not on a network. Join the same Wi-Fi as the iPad, then try again.").to_string());
@@ -134,6 +145,13 @@ impl IpadPanel {
         self.url.clear();
         self.connected = false;
         self.received = 0;
+        self.since = None;
+    }
+
+    /// True once the code has been up this long with no word from the iPad, when the likely
+    /// cause is a firewall or a different network rather than a slow person.
+    fn overdue(&self) -> bool {
+        !self.connected && self.since.is_some_and(|t| t.elapsed() >= WAIT_BEFORE_HELP)
     }
 
     /// The characters that arrived since the last call, in order.
@@ -197,6 +215,19 @@ impl IpadPanel {
             .role(TypeRole::Caption)
             .shade(Shade::Muted)
             .show(ui);
+        Text::new(label(tl!("The link is not encrypted, so use it on a Wi-Fi you trust, such as at home, not on public Wi-Fi.")))
+            .role(TypeRole::Caption)
+            .shade(Shade::Muted)
+            .show(ui);
+        if self.overdue() {
+            Notice::new(
+                NoticeTone::Warn,
+                tl!("Nothing from the iPad yet. Check that both are on the same Wi-Fi. If the page does not open on the iPad, this Mac's firewall may be blocking it: in System Settings > Network > Firewall > Options, allow Gradespace Write and turn off stealth mode, or ask whoever looks after this Mac.").to_string(),
+            )
+            .show(ui);
+        } else if !self.connected {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+        }
     }
 
     /// The QR code, dark on white whatever the theme, so a camera reads it.

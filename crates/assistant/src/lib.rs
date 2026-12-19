@@ -38,7 +38,7 @@ impl Provider {
     pub fn label(self) -> &'static str {
         match self {
             Self::Claude => "Claude",
-            Self::OpenAi => "ChatGPT",
+            Self::OpenAi => "OpenAI",
         }
     }
 

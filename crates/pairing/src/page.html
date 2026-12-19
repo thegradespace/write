@@ -49,6 +49,14 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .status { min-height: 24px; font-size: 15px; color: var(--muted); }
 .status.good { color: var(--good); }
 .status.bad { color: var(--bad); font-weight: 600; }
+.steps button.unsaved::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--bad); vertical-align: middle; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0F1120; --surface: #171A2B; --ink: #EEF0FA; --muted: #B4B9CF; --accent: #9D97FF; --line: #2A2E48; --good: #5FD39A; --bad: #FF8A8F; }
+  .steps button[aria-pressed="true"] { background: #2A2E48; }
+  button.primary { color: #0F1120; }
+  /* The pad stays paper-white so the ink and guides read the same as on the Mac. */
+  canvas { background: #FFFFFF; border-color: #2A2E48; }
+}
 </style>
 </head>
 <body>
@@ -63,6 +71,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   <div class="stage" id="stage"><canvas id="pad" role="img"></canvas></div>
   <div class="side">
     <div class="row">
+      <button id="undo" type="button"></button>
       <button id="clear" type="button"></button>
       <button id="back" type="button"></button>
       <button id="next" type="button" class="primary"></button>
@@ -77,8 +86,9 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   var words = setup.words, guides = setup.guides;
   var chars = [], groupOf = [];
   setup.groups.forEach(function (g, gi) { g.chars.forEach(function (c) { chars.push(c); groupOf.push(gi); }); });
-  var MAX_STROKES = setup.maxStrokes, MAX_POINTS = setup.maxPoints;
-  var at = 0, drawn = {}, dirty = {}, live = null, activePointer = null, penSeen = false;
+  var MAX_STROKES = setup.maxStrokes, MAX_POINTS = setup.maxPoints, MAX_TOTAL = setup.maxTotal;
+  var at = 0, drawn = {}, dirty = {}, saved = {}, failed = {}, pending = 0, finishing = false;
+  var live = null, activePointer = null, penSeen = false;
   var canvas = document.getElementById("pad"), stage = document.getElementById("stage");
   var ctx = canvas.getContext("2d"), side = 0;
   var $ = function (id) { return document.getElementById(id); };
@@ -89,6 +99,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   $("title").textContent = words.title;
   $("hint").textContent = words.hint;
   $("clear").textContent = words.clear;
+  $("undo").textContent = words.undo;
   $("back").textContent = words.back;
   $("next").textContent = words.next;
 
@@ -96,7 +107,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     var b = document.createElement("button");
     b.type = "button";
     b.textContent = g.label;
-    b.addEventListener("click", function () { go(chars.indexOf(g.chars[0])); });
+    b.addEventListener("click", function () { leave(); go(chars.indexOf(g.chars[0])); });
     b.dataset.group = gi;
     $("steps").appendChild(b);
   });
@@ -166,8 +177,11 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     canvas.setAttribute("aria-label", fill(words.pad, { character: c }));
     $("back").disabled = at === 0;
     $("clear").disabled = strokes(c).length === 0;
+    $("undo").disabled = strokes(c).length === 0;
     Array.prototype.forEach.call($("steps").children, function (b) {
-      b.setAttribute("aria-pressed", String(Number(b.dataset.group) === groupOf[at]));
+      var gi = Number(b.dataset.group);
+      b.setAttribute("aria-pressed", String(gi === groupOf[at]));
+      b.classList.toggle("unsaved", chars.some(function (ch, i) { return groupOf[i] === gi && failed[ch]; }));
     });
     redraw();
   }
@@ -187,8 +201,26 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
   function round(v, places) { var m = Math.pow(10, places); return Math.round(v * m) / m; }
 
-  function send(c, attempt) {
-    var body = JSON.stringify({ ch: c, strokes: strokes(c) });
+  // What has not reached the Mac, in the order of the setup.
+  function unsaved() { return chars.filter(function (ch) { return failed[ch]; }); }
+
+  function done() {
+    if (!finishing || pending > 0) return;
+    var left = unsaved();
+    if (left.length) status(fill(words.unsaved_list, { characters: left.join(" ") }), "bad");
+    else status(words.finished, "good");
+  }
+
+  // Sends the character being left if it has new strokes, so no way off a character loses them.
+  function leave() {
+    var c = chars[at];
+    if (strokes(c).length && dirty[c]) send(c, 0);
+  }
+
+  // `body` is what was drawn when Next was tapped: a retry sends the same, even after Clear.
+  function send(c, attempt, body) {
+    if (attempt === 0) pending++;
+    body = body || JSON.stringify({ ch: c, strokes: strokes(c) });
     var controller = window.AbortController ? new AbortController() : null;
     var timer = controller ? setTimeout(function () { controller.abort(); }, 8000) : 0;
     status(c + "  " + words.sending, "");
@@ -198,12 +230,22 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     }).then(function (r) {
       clearTimeout(timer);
       if (!r.ok) throw new Error(String(r.status));
-      dirty[c] = false;
+      // Strokes drawn while this was on its way are still new.
+      if (JSON.stringify({ ch: c, strokes: strokes(c) }) === body) dirty[c] = false;
+      saved[c] = true;
+      delete failed[c];
+      pending--;
       status(c + "  " + words.saved + " \u2713", "good");
+      show();
+      done();
     }).catch(function () {
       clearTimeout(timer);
-      if (attempt === 0) { setTimeout(function () { send(c, 1); }, 700); return; }
+      if (attempt === 0) { setTimeout(function () { send(c, 1, body); }, 700); return; }
+      failed[c] = true;
+      pending--;
       status(c + "  " + words.not_saved, "bad");
+      show();
+      done();
     });
   }
 
@@ -216,8 +258,10 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     return p;
   }
 
+  function total(c) { return strokes(c).reduce(function (n, s) { return n + s.length; }, 0); }
+
   function add(e) {
-    if (!live || live.length >= MAX_POINTS) return;
+    if (!live || live.length >= MAX_POINTS || total(chars[at]) + live.length >= MAX_TOTAL) return;
     var p = point(e), last = live[live.length - 1];
     if (Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) < 0.0015) return;
     live.push(p);
@@ -227,7 +271,8 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     if (e.pointerType === "pen") penSeen = true;
     // Palm rejection: once a pen has been used, a touch is a resting hand.
     if (e.pointerType === "touch" && penSeen) return;
-    if (activePointer !== null || strokes(chars[at]).length >= MAX_STROKES) return;
+    if (activePointer !== null) return;
+    if (strokes(chars[at]).length >= MAX_STROKES || total(chars[at]) >= MAX_TOTAL - 1) { status(words.full, "bad"); return; }
     e.preventDefault();
     activePointer = e.pointerId;
     canvas.setPointerCapture(e.pointerId);
@@ -255,13 +300,26 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   canvas.addEventListener("pointerup", finish);
   canvas.addEventListener("pointercancel", finish);
 
-  $("clear").addEventListener("click", function () { var c = chars[at]; drawn[c] = []; dirty[c] = false; show(); });
-  $("back").addEventListener("click", function () { go(at - 1); });
-  $("next").addEventListener("click", function () {
+  $("undo").addEventListener("click", function () {
     var c = chars[at];
-    if (strokes(c).length && dirty[c]) send(c, 0);
-    if (at + 1 < chars.length) go(at + 1);
-    else setTimeout(function () { if ($("status").className.indexOf("bad") < 0) status(words.finished, "good"); }, 1500);
+    if (!strokes(c).length) return;
+    strokes(c).pop();
+    dirty[c] = strokes(c).length > 0;
+    show();
+  });
+  $("clear").addEventListener("click", function () {
+    var c = chars[at];
+    drawn[c] = [];
+    dirty[c] = false;
+    if (saved[c]) status(c + "  " + words.cleared_saved, "");
+    show();
+  });
+  $("back").addEventListener("click", function () { leave(); go(at - 1); });
+  $("next").addEventListener("click", function () {
+    leave();
+    if (at + 1 < chars.length) { go(at + 1); return; }
+    finishing = true;
+    done();
   });
 
   ["gesturestart", "gesturechange", "dblclick"].forEach(function (name) {

@@ -21,9 +21,11 @@ impl Page {
             "pen": setup.pen,
             "maxStrokes": MAX_STROKES,
             "maxPoints": MAX_POINTS_PER_STROKE,
+            "maxTotal": crate::body::MAX_TOTAL_POINTS,
             "words": {
                 "title": w.title, "write": w.write, "hint": w.hint, "clear": w.clear, "back": w.back, "next": w.next,
-                "progress": w.progress, "sending": w.sending, "saved": w.saved, "not_saved": w.not_saved,
+                "progress": w.progress, "sending": w.sending, "saved": w.saved, "not_saved": w.not_saved, "undo": w.undo,
+                "cleared_saved": w.cleared_saved, "full": w.full, "unsaved_list": w.unsaved_list,
                 "finished": w.finished, "pad": w.pad,
             },
         });
@@ -75,5 +77,14 @@ mod tests {
         assert!(!html.contains("src=") && !html.contains("href="), "no external files");
         assert_eq!(html.matches("nonce=\"n0nce\"").count(), 3);
         assert!(policy("n0nce").contains("default-src 'none'"));
+    }
+
+    #[test]
+    fn every_way_off_a_character_sends_what_was_drawn() {
+        let html = Page::new(&setup()).render("n0nce");
+        assert!(html.contains(r#"$("back").addEventListener("click", function () { leave(); go(at - 1); });"#), "Back sends first");
+        assert!(html.contains("leave(); go(chars.indexOf(g.chars[0]));"), "a group tab sends first");
+        assert!(html.contains(r#""undo":"Undo stroke""#), "the pad has Undo stroke");
+        assert!(html.contains("prefers-color-scheme: dark"), "the page follows the iPad's dark mode");
     }
 }

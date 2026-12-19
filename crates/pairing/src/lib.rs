@@ -65,6 +65,8 @@ pub struct Words {
     /// How to write it.
     pub hint: String,
     pub clear: String,
+    /// Takes away the last stroke drawn.
+    pub undo: String,
     pub back: String,
     pub next: String,
     /// The progress line; `{n}` is the character's place and `{total}` the number of characters.
@@ -72,6 +74,12 @@ pub struct Words {
     pub sending: String,
     pub saved: String,
     pub not_saved: String,
+    /// Shown when a character has as much drawing as one can hold.
+    pub full: String,
+    /// Shown after Clear on a character the Mac already has.
+    pub cleared_saved: String,
+    /// Shown after the last character when some did not reach the Mac; `{characters}` lists them.
+    pub unsaved_list: String,
     /// Shown after the last character.
     pub finished: String,
     /// The answer to a second device that opens the link.
@@ -87,12 +95,16 @@ impl Default for Words {
             write: "Write {character}".into(),
             hint: "Stand it on the line. Tall letters reach the top line; tails drop to the tail line.".into(),
             clear: "Clear".into(),
+            undo: "Undo stroke".into(),
             back: "Back".into(),
             next: "Next".into(),
             progress: "{n} of {total}".into(),
             sending: "Sending…".into(),
             saved: "Saved on the Mac".into(),
             not_saved: "Not saved. Check the Mac is still showing the QR code.".into(),
+            full: "That is as much as one character can hold. Tap Undo stroke or Clear to change it.".into(),
+            cleared_saved: "The Mac keeps the saved one until you write a new one.".into(),
+            unsaved_list: "Not saved yet: {characters}. Go back to them and tap Next.".into(),
             finished: "That was the last character. Finish on the Mac.".into(),
             refused: "This link is already in use on another device. Start a new pairing on the Mac.".into(),
             pad: "Writing pad for {character}".into(),
