@@ -1245,6 +1245,14 @@ pub fn show_samples(app: &mut WordApp) {
     ];
     st.grow.question = Some("What should the reader feel when they finish?".to_owned());
     st.grow.answers = vec![(String::new(), String::new()); 2];
+    // The notes were read in Balanced and Harsh is now chosen, so the pane offers to reword them.
+    st.fixes_tone = Some(Tone::Balanced);
+    app.ui.assistant.tone = Tone::Harsh;
+    // A Check waiting for Send, so the question before sending is on show.
+    let text = app.run("document.text", json!({})).ok().and_then(|v| v["text"].as_str().map(str::to_owned)).unwrap_or_default();
+    let document = app.session.document_id();
+    app.assistant.planned =
+        Some(Planned { request: Request { task: Task::Check, text }, scope: Scope::Document, provider: Provider::Claude, test: false, document });
 }
 
 /// The question before sending: what will leave this computer, how much of it, and where to.
