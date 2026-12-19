@@ -224,6 +224,10 @@ pub(crate) struct SetupForm {
     /// The stroke being drawn.
     #[serde(skip)]
     live: Vec<Point>,
+    /// Write on iPad: the QR code and the characters arriving from the iPad.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    pub(crate) ipad: super::handwriting_ipad::IpadPanel,
 }
 
 /// The colours the pad is drawn in, from the interface theme.
@@ -308,7 +312,27 @@ impl SetupForm {
         };
         let chars = all_chars();
         let at = handwriting.next_missing().and_then(|c| chars.iter().position(|x| *x == c)).unwrap_or(0);
-        Some(SetupForm { handwriting, at, live: Vec::new() })
+        Some(SetupForm { handwriting, at, ..SetupForm::default() })
+    }
+
+    /// The Regular pen's width, in pad heights.
+    fn pen() -> f32 {
+        Weight::Regular.pen_width() as f32 / UNITS_PER_PAD
+    }
+
+    /// Takes the characters that arrived from the iPad, as if drawn here. The pad moves to the
+    /// latest one unless a stroke is being drawn on it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn take_from_ipad(&mut self) {
+        let chars = all_chars();
+        for (ch, sample) in self.ipad.poll() {
+            self.handwriting.glyphs.insert(ch, sample);
+            if self.live.is_empty()
+                && let Some(at) = chars.iter().position(|c| *c == ch)
+            {
+                self.at = at;
+            }
+        }
     }
 
     fn current(&self) -> char {
@@ -356,7 +380,7 @@ impl SetupForm {
 
         self.take_pen(ui, &response, rect);
 
-        let pen = Weight::Regular.pen_width() as f32 / UNITS_PER_PAD * PAD;
+        let pen = Self::pen() * PAD;
         let ch = self.current();
         if let Some(sample) = self.handwriting.glyphs.get(&ch) {
             draw_strokes(&painter, sample.strokes.iter(), rect, pen, inks.ink);
@@ -515,6 +539,8 @@ impl SetupForm {
                     self.step(1);
                 }
             });
+            #[cfg(not(target_arch = "wasm32"))]
+            self.ipad.show(ui, Self::pen());
         });
     }
 }
@@ -534,6 +560,8 @@ impl WordForm for SetupForm {
 
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         ui.set_min_width(CELL.x * STRIP_COLUMNS as f32 + 8.0);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.take_from_ipad();
         Row::new().show(ui, |ui, _| {
             Text::new(label(tl!("Name:"))).show(ui);
             TextField::new(label(tl!("Name:")), Bind::bound(&mut self.handwriting.name)).limit(Some(24)).show(ui);

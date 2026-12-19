@@ -16,7 +16,9 @@ mod find;
 mod find_replace;
 mod font;
 mod forms;
-mod handwriting;
+pub(crate) mod handwriting;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod handwriting_ipad;
 pub(crate) mod host;
 mod link;
 mod macros;

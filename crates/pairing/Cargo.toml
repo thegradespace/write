@@ -1,0 +1,19 @@
+[package]
+name = "wordcraft-pairing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gradespace Write: Write on iPad. A short-lived, token-guarded web page on the local network that a tablet writes handwriting into"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The one-time pairing token, the session cookie and the page nonce. Already in the lock (the
+# engine uses it): the operating system's cryptographic random source.
+getrandom = { workspace = true }
+# The QR code the tablet scans. Pure Rust (MIT OR Apache-2.0); without its default features it
+# has no dependencies (no image or SVG output: the window draws the modules itself).
+qrcode = { version = "0.14", default-features = false }

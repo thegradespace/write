@@ -38,6 +38,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("validate", Class::Standalone),
     ("handwriting", Class::Standalone),
     ("assistant", Class::Standalone),
+    ("pairing", Class::Standalone),
     ("convert", Class::Standalone),
     ("doc", Class::Layer(1)),
     ("fonts", Class::Layer(1)),
