@@ -1,8 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
-  <circle cx="4.4" cy="7" r="1.2" fill="#1E6FD9" class="accent"/>
-  <circle cx="7.6" cy="7" r="1.2" fill="#1E6FD9" class="accent"/>
-  <path d="M3.4 6.8 C3.4 5.6 4 4.7 5.2 4.3 M6.6 6.8 C6.6 5.6 7.2 4.7 8.4 4.3" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25" stroke-linecap="round"/>
-  <path d="M9 6 L17 6" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M9 10 L17 10" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M9 14 L17 14" fill="none" stroke="currentColor" stroke-width="1.25"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="20" height="20">
+  <path d="M108 72V144H40C35.58 144 32 140.42 32 136V72C32 67.58 35.58 64 40 64H100C104.42 64 108 67.58 108 72ZM216 64H156C151.58 64 148 67.58 148 72V136C148 140.42 151.58 144 156 144H224V72C224 67.58 220.42 64 216 64Z" fill="#1E6FD9" class="accent" opacity="0.2"/>
+  <path d="M100 56H40C31.16 56 24 63.16 24 72V136C24 144.84 31.16 152 40 152H100V160C100 177.67 85.67 192 68 192C63.58 192 60 195.58 60 200C60 204.42 63.58 208 68 208C94.5 207.97 115.97 186.5 116 160V72C116 63.16 108.84 56 100 56ZM100 136H40V72H100V136ZM216 56H156C147.16 56 140 63.16 140 72V136C140 144.84 147.16 152 156 152H216V160C216 177.67 201.67 192 184 192C179.58 192 176 195.58 176 200C176 204.42 179.58 208 184 208C210.5 207.97 231.97 186.5 232 160V72C232 63.16 224.84 56 216 56ZM216 136H156V72H216V136Z" fill="currentColor"/>
 </svg>

@@ -1,7 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
-  <rect x="3" y="3" width="14" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <rect x="5" y="5" width="4.5" height="4" rx="1" fill="#1E6FD9" class="accent"/>
-  <rect x="10.5" y="5" width="4.5" height="4" rx="1" fill="#1E6FD9" class="accent"/>
-  <rect x="5" y="11" width="4.5" height="4" rx="1" fill="#1E6FD9" class="accent"/>
-  <rect x="10.5" y="11" width="4.5" height="4" rx="1" fill="#1E6FD9" class="accent"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="20" height="20">
+  <path d="M237.66 153 153 237.66C149.88 240.78 144.81 240.78 141.69 237.66L42.34 138.34C40.84 136.84 40 134.81 40 132.69V40H132.69C134.81 40 136.84 40.84 138.34 42.34L237.66 141.66C239.17 143.16 240.02 145.2 240.02 147.33C240.02 149.46 239.17 151.5 237.66 153Z" fill="#1E6FD9" class="accent" opacity="0.2"/>
+  <path d="M243.31 136 144 36.69C141.01 33.68 136.94 31.99 132.69 32H40C35.58 32 32 35.58 32 40V132.69C31.99 136.94 33.68 141.01 36.69 144L136 243.31C142.25 249.56 152.38 249.56 158.63 243.31L243.31 158.63C249.56 152.38 249.56 142.25 243.31 136ZM147.31 232 48 132.69V48H132.69L232 147.31L147.31 232ZM96 84C96 90.63 90.63 96 84 96C77.37 96 72 90.63 72 84C72 77.37 77.37 72 84 72C90.63 72 96 77.37 96 84Z" fill="currentColor"/>
 </svg>

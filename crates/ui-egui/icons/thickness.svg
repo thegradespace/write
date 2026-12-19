@@ -1,5 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
-  <rect x="3" y="4.5" width="14" height="1" rx="1" fill="currentColor"/>
-  <rect x="3" y="9" width="14" height="2" rx="1" fill="currentColor"/>
-  <rect x="3" y="14" width="14" height="3" rx="1" fill="#1E6FD9" class="accent"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="20" height="20">
+  <path d="M52 164H204C210.63 164 216 169.37 216 176V192C216 198.63 210.63 204 204 204H52C45.37 204 40 198.63 40 192V176C40 169.37 45.37 164 52 164ZM48 108H208Q211.31 108 213.66 110.34Q216 112.69 216 116Q216 119.31 213.66 121.66Q211.31 124 208 124H48Q44.69 124 42.34 121.66Q40 119.31 40 116Q40 112.69 42.34 110.34Q44.69 108 48 108ZM48 56H208Q212 56 212 60Q212 64 208 64H48Q44 64 44 60Q44 56 48 56Z" fill="currentColor"/>
 </svg>

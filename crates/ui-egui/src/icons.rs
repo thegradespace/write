@@ -348,14 +348,11 @@ static WORDCRAFT_ICONS_TABLE: &[(&str, &[u8])] = &[
     ("zoomOut", include_bytes!("../icons/zoomOut.svg")),
 ];
 
-/// The app icon set. Every document is drawn with the pen width 1.25 of the 20-unit view box,
-/// which the framework scales to its own stroke. The Format Painter's yellow bar is a fill drawn
-/// under the icon, so its outline keeps its full stroke instead of the fixed layer covering it.
-pub static WORDCRAFT_ICONS: AppIcons = AppIcons::new("wordcraft", Some(1.25), WORDCRAFT_ICONS_TABLE).with_fills(&[(
-    "painter",
-    include_bytes!("../icons/painter-fill.svg"),
-    [0xF2, 0xC8, 0x11, 0xFF],
-)]);
+/// The app icon set: soft duotone (Phosphor Icons duotone, MIT, adapted, and our own drawings on the same
+/// grid; `scripts/gs-ui-icons.py` builds them, `icons/MAPPING.md` lists where each comes from). The documents
+/// are filled outlines drawn as they are, so every icon keeps Phosphor's weight, a sixteenth of its side;
+/// the Insert › Shapes tiles, drawn with strokes on a 20-unit box, are drawn at the same weight.
+pub static WORDCRAFT_ICONS: AppIcons = AppIcons::new("wordcraft", None, WORDCRAFT_ICONS_TABLE);
 
 /// Registers the app icon set beside the framework's catalog; runs before the first pass.
 pub fn register() {

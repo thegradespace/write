@@ -1,9 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
-  <path d="M4.5 9 L3 9 L3 17 L4.5 17" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M11.5 9 L13 9 L13 17 L11.5 17" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M5.5 12 L10.5 12" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M5.5 14.5 L10.5 14.5" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M4 6 L8 2.5 L14 2.5 L16.5 7" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M14 6 L16.5 7 L17.5 4.5" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M17 9 L17 17.5" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="20" height="20">
+  <path d="M208 48V216C208 220.42 204.42 224 200 224H56C51.58 224 48 220.42 48 216V48C48 43.58 51.58 40 56 40H96C90.8 46.92 87.99 55.34 88 64V72H168V64C168.01 55.34 165.2 46.92 160 40H200C204.42 40 208 43.58 208 48Z" fill="#1E6FD9" class="accent" opacity="0.2"/>
+  <path d="M168 152C168 156.42 164.42 160 160 160H96C91.58 160 88 156.42 88 152C88 147.58 91.58 144 96 144H160C164.42 144 168 147.58 168 152ZM160 112H96C91.58 112 88 115.58 88 120C88 124.42 91.58 128 96 128H160C164.42 128 168 124.42 168 120C168 115.58 164.42 112 160 112ZM216 48V216C216 224.84 208.84 232 200 232H56C47.16 232 40 224.84 40 216V48C40 39.16 47.16 32 56 32H92.26C101.35 21.82 114.35 16 128 16C141.65 16 154.65 21.82 163.74 32H200C208.84 32 216 39.16 216 48ZM96 64H160C160 46.33 145.67 32 128 32C110.33 32 96 46.33 96 64ZM200 48H173.25C175.07 53.14 176 58.55 176 64V72C176 76.42 172.42 80 168 80H88C83.58 80 80 76.42 80 72V64C80 58.55 80.93 53.14 82.75 48H56V216H200V48Z" fill="currentColor"/>
 </svg>

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
-  <rect x="2.5" y="5" width="15" height="10.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M2.5 5 L10 11 L17.5 5" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="20" height="20">
+  <path d="M224 56 128 144 32 56H224Z" fill="#1E6FD9" class="accent" opacity="0.2"/>
+  <path d="M224 48H32C27.58 48 24 51.58 24 56V192C24 200.84 31.16 208 40 208H216C224.84 208 232 200.84 232 192V56C232 51.58 228.42 48 224 48ZM203.43 64 128 133.15 52.57 64H203.43ZM216 192H40V74.19L122.59 149.9C125.65 152.71 130.35 152.71 133.41 149.9L216 74.19V192Z" fill="currentColor"/>
 </svg>

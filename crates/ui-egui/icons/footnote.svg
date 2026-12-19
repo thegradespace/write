@@ -1,8 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
-  <circle cx="3.9" cy="8.2" r="2.2" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <circle cx="9.8" cy="8.2" r="2.2" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M6.1 5.9 L6.1 11 M7.6 3.6 L7.6 11" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>
-  <path d="M12.7 3.3 L13.8 2.46 L13.8 6.9" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M3 13 L9 13" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M3 16 L17 16" fill="none" stroke="currentColor" stroke-width="1.25"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="20" height="20">
+  <path d="M60 140H196C202.63 140 208 145.37 208 152V212C208 218.63 202.63 224 196 224H60C53.37 224 48 218.63 48 212V152C48 145.37 53.37 140 60 140Z" fill="#1E6FD9" class="accent" opacity="0.2"/>
+  <path d="M60 24H196Q204.28 24 210.14 29.86Q216 35.72 216 44V212Q216 220.28 210.14 226.14Q204.28 232 196 232H60Q51.72 232 45.86 226.14Q40 220.28 40 212V44Q40 35.72 45.86 29.86Q51.72 24 60 24ZM60 40Q56 40 56 44V212Q56 216 60 216H196Q200 216 200 212V44Q200 40 196 40ZM80 96H176Q179.31 96 181.66 98.34Q184 100.69 184 104Q184 107.31 181.66 109.66Q179.31 112 176 112H80Q76.69 112 74.34 109.66Q72 107.31 72 104Q72 100.69 74.34 98.34Q76.69 96 80 96ZM80 180H176Q179.31 180 181.66 182.34Q184 184.69 184 188Q184 191.31 181.66 193.66Q179.31 196 176 196H80Q76.69 196 74.34 193.66Q72 191.31 72 188Q72 184.69 74.34 182.34Q76.69 180 80 180ZM80 64H152Q155.31 64 157.66 66.34Q160 68.69 160 72Q160 75.31 157.66 77.66Q155.31 80 152 80H80Q76.69 80 74.34 77.66Q72 75.31 72 72Q72 68.69 74.34 66.34Q76.69 64 80 64ZM80 148H120Q123.31 148 125.66 150.34Q128 152.69 128 156Q128 159.31 125.66 161.66Q123.31 164 120 164H80Q76.69 164 74.34 161.66Q72 159.31 72 156Q72 152.69 74.34 150.34Q76.69 148 80 148Z" fill="currentColor"/>
+  <path d="M164 64C164 70.63 169.37 76 176 76C182.63 76 188 70.63 188 64C188 57.37 182.63 52 176 52C169.37 52 164 57.37 164 64Z" fill="currentColor"/>
 </svg>

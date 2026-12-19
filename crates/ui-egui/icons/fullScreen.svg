@@ -1,11 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
-  <rect x="2" y="3.5" width="16" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M5 8.5 L5 6 L7.5 6" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M12.5 6 L15 6 L15 8.5" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M15 11.5 L15 14 L12.5 14" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M7.5 14 L5 14 L5 11.5" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M5 6 L8 8.5" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M15 6 L12 8.5" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M15 14 L12 11.5" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M5 14 L8 11.5" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="20" height="20">
+  <path d="M208 48V208H48V48H208Z" fill="#1E6FD9" class="accent" opacity="0.2"/>
+  <path d="M216 48V88C216 92.42 212.42 96 208 96C203.58 96 200 92.42 200 88V56H168C163.58 56 160 52.42 160 48C160 43.58 163.58 40 168 40H208C212.42 40 216 43.58 216 48ZM88 200H56V168C56 163.58 52.42 160 48 160C43.58 160 40 163.58 40 168V208C40 212.42 43.58 216 48 216H88C92.42 216 96 212.42 96 208C96 203.58 92.42 200 88 200ZM208 160C203.58 160 200 163.58 200 168V200H168C163.58 200 160 203.58 160 208C160 212.42 163.58 216 168 216H208C212.42 216 216 212.42 216 208V168C216 163.58 212.42 160 208 160ZM88 40H48C43.58 40 40 43.58 40 48V88C40 92.42 43.58 96 48 96C52.42 96 56 92.42 56 88V56H88C92.42 56 96 52.42 96 48C96 43.58 92.42 40 88 40Z" fill="currentColor"/>
 </svg>

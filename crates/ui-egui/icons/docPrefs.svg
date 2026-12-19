@@ -1,13 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20">
-  <path d="M3 2.5 L9 2.5 L13 6.5 L13 17.5 L3 17.5 Z" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M9 2.5 L9 6.5 L13 6.5" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M5 7.5 L10 7.5" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <path d="M5 10 L10 10" fill="none" stroke="currentColor" stroke-width="1.25"/>
-  <circle cx="14" cy="14" r="2.2" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M16.8 14 L18.2 14" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M15.4 16.425 L16.1 17.637" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M12.6 16.425 L11.9 17.637" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M11.2 14 L9.8 14" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M12.6 11.575 L11.9 10.363" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
-  <path d="M15.4 11.575 L16.1 10.363" fill="none" stroke="#1E6FD9" class="accent" stroke-width="1.25"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="20" height="20">
+  <path d="M128 80C128 93.25 117.25 104 104 104C90.75 104 80 93.25 80 80C80 66.75 90.75 56 104 56C117.25 56 128 66.75 128 80ZM168 152C154.75 152 144 162.75 144 176C144 189.25 154.75 200 168 200C181.25 200 192 189.25 192 176C192 162.75 181.25 152 168 152Z" fill="#1E6FD9" class="accent" opacity="0.2"/>
+  <path d="M40 88H73C76.63 102.16 89.38 112.06 104 112.06C118.62 112.06 131.37 102.16 135 88H216C220.42 88 224 84.42 224 80C224 75.58 220.42 72 216 72H135C131.37 57.84 118.62 47.94 104 47.94C89.38 47.94 76.63 57.84 73 72H40C35.58 72 32 75.58 32 80C32 84.42 35.58 88 40 88ZM104 64C112.84 64 120 71.16 120 80C120 88.84 112.84 96 104 96C95.16 96 88 88.84 88 80C88 71.16 95.16 64 104 64ZM216 168H199C195.37 153.84 182.62 143.94 168 143.94C153.38 143.94 140.63 153.84 137 168H40C35.58 168 32 171.58 32 176C32 180.42 35.58 184 40 184H137C140.63 198.16 153.38 208.06 168 208.06C182.62 208.06 195.37 198.16 199 184H216C220.42 184 224 180.42 224 176C224 171.58 220.42 168 216 168ZM168 192C159.16 192 152 184.84 152 176C152 167.16 159.16 160 168 160C176.84 160 184 167.16 184 176C184 184.84 176.84 192 168 192Z" fill="currentColor"/>
 </svg>
