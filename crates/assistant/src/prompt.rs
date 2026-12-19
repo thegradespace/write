@@ -57,7 +57,7 @@ pub fn build(request: &Request) -> Prompt {
 Reply with a JSON array only, with no code fence. Each item is an object with four string fields: \
 \"kind\" (\"spelling\", \"grammar\" or \"clearer\"), \
 \"original\" (the exact words from the text, copied character for character, long enough to be found only once), \
-\"replacement\" (what to put in their place) and \"why\" (one short sentence). \
+\"replacement\" (what to put in their place) and \"why\" (one short sentence, written in the language of the text). \
 {CHECK_SPANS} \
 If nothing needs changing, reply with []."
             ),
@@ -103,6 +103,7 @@ Reply with a JSON array only, with no code fence: exactly three objects, most im
 \"title\" (two to four words naming the problem), \
 \"note\" (two or three sentences to the writer about the problem and what to consider) and \
 \"quote\" (a short run of words copied exactly from the writing that shows the problem, at most twelve words).\n\
+Write the titles and notes in the language the writing is in.\n\
 Tone: {} The tone changes only the wording of each note, never which problems you choose or their order.",
                 tone_line(*tone)
             ),

@@ -304,6 +304,12 @@ fn the_check_prompt_asks_for_short_separate_spans_that_fit() {
 }
 
 #[test]
+fn explanations_and_notes_come_in_the_language_of_the_writing() {
+    assert!(prompt::build(&request(Task::Check)).system.contains("written in the language of the text"));
+    assert!(prompt::build(&request(Task::Feedback(Tone::Balanced))).system.contains("in the language the writing is in"));
+}
+
+#[test]
 fn a_write_up_keeps_to_the_length_asked_for() {
     // Live, "a two-line reply" came back as a five-line letter with a greeting and a signature.
     let system = prompt::build(&request(Task::WriteUp("a two-line reply".to_owned()))).system;

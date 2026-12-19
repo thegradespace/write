@@ -88,6 +88,7 @@ fn cases() -> Vec<Case> {
     add("writeup-letter", "letter", Task::WriteUp("a two-line reply accepting the invitation".to_owned()));
     add("ask-essay", "essay", Task::Ask("what is the main argument?".to_owned()));
     add("ask-letter-missing", "letter", Task::Ask("what time does the opening start?".to_owned()));
+    add("feedback-balanced-french", "french", Task::Feedback(Tone::Balanced));
     for s in ["essay", "fiction"] {
         for (label, tone) in [("calm", Tone::Calm), ("balanced", Tone::Balanced), ("harsh", Tone::Harsh)] {
             add(&format!("feedback-{label}-{s}"), s, Task::Feedback(tone));
