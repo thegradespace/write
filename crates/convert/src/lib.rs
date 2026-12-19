@@ -144,11 +144,30 @@ pub fn tools_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)).unwrap_or_default()
 }
 
+/// The program for `tool`: the one in `tools` when it is there, else the one inside the editor's own
+/// app beside this one (`Gradespace Sheets.app` next to `Gradespace Write.app`), so a converter
+/// started from one app finds the others installed in the same folder.
+pub fn program_path(tool: Tool, tools: &Path) -> PathBuf {
+    let here = tools.join(tool.program());
+    if here.is_file() {
+        return here;
+    }
+    // tools = …/<Some>.app/Contents/MacOS: the apps' folder is three levels up.
+    let in_bundle = tools.file_name().is_some_and(|n| n == "MacOS") && tools.parent().and_then(Path::file_name).is_some_and(|n| n == "Contents");
+    if in_bundle && let Some(apps) = tools.ancestors().nth(3) {
+        let sibling = apps.join(format!("Gradespace {}.app", tool.label())).join("Contents/MacOS").join(tool.program());
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
+    here
+}
+
 /// The command that carries out `plan` with the tools in `tools`. The PDF tool takes its steps as a
 /// script file: when the second value is `Some`, it is the script to put at `script` before the
 /// command runs.
 pub fn command(plan: &Plan, tools: &Path, script: &Path) -> (Command, Option<String>) {
-    let mut cmd = Command::new(tools.join(plan.tool.program()));
+    let mut cmd = Command::new(program_path(plan.tool, tools));
     match plan.tool {
         Tool::Write | Tool::Slides | Tool::Sheets => {
             cmd.arg("convert").arg(&plan.input).arg(&plan.output);
@@ -194,7 +213,7 @@ pub fn run(plan: &Plan, tools: &Path) -> Result<u64, ConvertError> {
     {
         return Err(ConvertError::SameFile);
     }
-    let program = tools.join(plan.tool.program());
+    let program = program_path(plan.tool, tools);
     if !program.is_file() {
         return Err(ConvertError::ToolMissing(plan.tool, program));
     }
@@ -284,6 +303,26 @@ mod tests {
         assert_eq!(run(&plan, &dir).unwrap_err(), ConvertError::SameFile);
         assert_eq!(std::fs::read(&file).unwrap(), b"kept");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tool_missing_beside_the_converter_is_found_in_its_own_app_next_door() {
+        let root = std::env::temp_dir().join(format!("gs-convert-apps-{}", std::process::id()));
+        let write = root.join("Gradespace Write.app/Contents/MacOS");
+        let sheets = root.join("Gradespace Sheets.app/Contents/MacOS");
+        std::fs::create_dir_all(&write).unwrap();
+        std::fs::create_dir_all(&sheets).unwrap();
+        std::fs::write(write.join("wordcraft-cli"), b"").unwrap();
+        std::fs::write(sheets.join("gridcraft-cli"), b"").unwrap();
+        assert_eq!(program_path(Tool::Write, &write), write.join("wordcraft-cli"));
+        assert_eq!(program_path(Tool::Sheets, &write), sheets.join("gridcraft-cli"));
+        // Not installed anywhere: the path beside the converter, which the error then names.
+        assert_eq!(program_path(Tool::Slides, &write), write.join("deckcraft-cli"));
+        // A plain tools folder (GRADESPACE_TOOLS) is not an app bundle: no looking next door.
+        let plain = root.join("tools");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert_eq!(program_path(Tool::Sheets, &plain), plain.join("gridcraft-cli"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
