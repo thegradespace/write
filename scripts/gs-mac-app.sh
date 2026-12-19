@@ -21,6 +21,18 @@ for bin in wordcraft wordcraft-cli; do
   [ -x "$TARGET/$bin" ] || { echo "error: $TARGET/$bin is missing: build it first" >&2; exit 1; }
 done
 
+# The app is stamped with HEAD, so refuse a binary built before HEAD's newest change: an old binary would ship
+# under the new commit's name. GS_ALLOW_STALE=1 skips the check.
+if [ "${GS_ALLOW_STALE:-0}" != 1 ]; then
+  newest="$(git -C "$ROOT" log -1 --format=%ct HEAD)"
+  dirty="$(git -C "$ROOT" status --porcelain --untracked-files=no -- crates Cargo.toml Cargo.lock | wc -l | tr -d ' ')"
+  built="$(stat -f %m "$TARGET/wordcraft" 2>/dev/null || stat -c %Y "$TARGET/wordcraft")"
+  if [ "$built" -lt "$newest" ]; then
+    echo "error: $TARGET/wordcraft is older than HEAD ($SHA): run cargo build --release first" >&2; exit 1
+  fi
+  [ "$dirty" = 0 ] || echo "warning: uncommitted changes under crates/; the app is stamped $SHA" >&2
+fi
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$TARGET/wordcraft" "$APP/Contents/MacOS/Gradespace Write"
