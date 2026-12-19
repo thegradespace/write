@@ -725,7 +725,7 @@ fn backstage_save_navigates_to_save_as_when_unnamed() {
 
     // Save As.
     let mut h = file_page(new_app(), "home");
-    h.get_by_label("Save As").click();
+    h.get_by_label("Save as").click();
     h.run_steps(4);
     assert_eq!(h.state().ui.backstage_page, "saveAs");
 }
@@ -1007,14 +1007,14 @@ fn blank_document_from_the_file_page_with_accessibility_on() {
     let mut h = work();
     h.state_mut().run("ui.backstage", json!({"value": true})).unwrap();
     h.run_steps(4);
-    h.get_by_label("Back").click();
+    h.get_by_label("Back to document").click();
     h.run_steps(4);
-    assert!(!h.state().ui.backstage, "the Back button closes the File page");
+    assert!(!h.state().ui.backstage, "Back to document closes the File page");
     assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Work", "Back keeps the document");
 }
 
-/// #3041: clicking the plain sidebar background next to the back arrow must not also close
-/// the File page — only the button itself does (#2972, #3041).
+/// #3041: clicking the plain rail background must not also close the File page; only Back to document does (#2972,
+/// #3041). The back row now spans the rail, so the plain background is the room between the page rows and Options.
 #[test]
 fn clicking_beside_the_back_arrow_does_not_close_the_file_page() {
     let a = new_app();
@@ -1022,14 +1022,15 @@ fn clicking_beside_the_back_arrow_does_not_close_the_file_page() {
     h.state_mut().run("ui.backstage", json!({"value": true})).unwrap();
     h.run_steps(4);
     assert!(h.state().ui.backstage, "File page opened");
-    let back = h.get_by_label("Back").rect();
-    // Well clear of the back button but still inside the side menu rail.
-    let beside = egui::pos2(back.max.x + 50.0, back.center().y);
+    let close = h.get_by_label("Close").rect();
+    let options = h.get_by_label("Options").rect();
+    assert!(options.min.y > close.max.y + 100.0, "the rail has plain room under its pages: {close:?} {options:?}");
+    let beside = egui::pos2(close.center().x, close.max.y + 50.0);
     h.event(egui::Event::PointerMoved(beside));
     h.event(egui::Event::PointerButton { pos: beside, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
     h.event(egui::Event::PointerButton { pos: beside, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
     h.run_steps(4);
-    assert!(h.state().ui.backstage, "clicking beside the arrow leaves the File page open");
+    assert!(h.state().ui.backstage, "clicking the rail's background leaves the File page open");
 }
 
 /// #7171: in a window too short for the settings column its scroll bar shows, and the buttons stop where the bar's lane
@@ -1048,4 +1049,117 @@ fn print_settings_buttons_stay_clear_of_the_bar_and_the_preview() {
         let button = h.get_by_label(name).rect();
         assert!(button.min.x >= column.min.x && button.max.x <= column.max.x - 4.0, "{name} leaves the bar's lane: {button:?} {column:?}");
     }
+}
+
+/// A file of our own in a fresh folder, for Home's recent list.
+#[cfg(not(target_arch = "wasm32"))]
+fn recent_fixture(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("wordcraft-home-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Trip letter.txt");
+    std::fs::write(&file, "Dear class").unwrap();
+    (dir, file)
+}
+
+/// Home's "Carry on where you left off" card shows only when there is a recent file; its Open opens that file. With
+/// none, Recent says so in one quiet line.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn the_carry_on_card_shows_only_with_recent_files() {
+    let h = file_page(new_app(), "home");
+    assert!(h.query_by_label("Carry on where you left off").is_none(), "no recent file, no card");
+    assert!(h.query_by_label("Files you open show here.").is_some(), "the empty Recent line");
+    drop(h);
+
+    let (dir, file) = recent_fixture("carry-on");
+    let mut a = new_app();
+    a.ui.recent = vec![file.to_string_lossy().into_owned()];
+    let mut h = file_page(a, "home");
+    assert!(h.query_by_label("Carry on where you left off").is_some(), "the card shows for the last file");
+    let open = h.get_by_label("Open Trip letter.txt");
+    assert!(open.rect().width() > 0.0);
+    // The rail's Open is a different control from the card's.
+    assert!(h.get_by_label("Open").rect().max.x < open.rect().min.x);
+    open.click();
+    h.run_steps(4);
+    assert!(!h.state().ui.backstage, "Open leaves File");
+    assert_eq!(h.state().session.path.as_deref(), Some(file.as_path()), "and opens the last file");
+    drop(h);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Home's "Write in your own hand" card shows only when the user has a handwriting font; its link starts a blank
+/// document whose body font is that handwriting.
+#[test]
+fn the_handwriting_card_shows_only_with_a_handwriting_font() {
+    let mut a = new_app();
+    a.backstage_state.home.handwriting = Some(None);
+    let h = file_page(a, "home");
+    assert!(h.query_by_label("Write in your own hand").is_none(), "no handwriting font, no card");
+    drop(h);
+
+    let mut a = new_app();
+    a.run("text.insert", json!({"text": "Work"})).unwrap();
+    let work = a.session.document_id();
+    a.backstage_state.home.handwriting = Some(Some("Test Hand".into()));
+    let mut h = file_page(a, "home");
+    assert!(h.query_by_label("Write in your own hand").is_some(), "the card shows");
+    h.get_by_label("Start a handwritten page →").click();
+    h.run_steps(4);
+    let app = h.state();
+    assert!(!app.ui.backstage, "the new page shows");
+    assert_ne!(app.session.document_id(), work, "a new document, beside the work");
+    assert_eq!(app.session.doc.plain_text(wordcraft_doc::StoryRef::Body), "", "a blank one");
+    assert_eq!(app.session.doc.styles.default_chr.font.as_deref(), Some("Test Hand"), "written in the handwriting");
+}
+
+/// The rail's text reads on the rail in both Gradespace themes: page rows, the group heading and the rows that need a
+/// document (which used to be the rail's ink at partial alpha, about 2.6:1 on the dark accent fill) all hold 4.5:1,
+/// the shown page's name holds it on its row, and the accent bar the 3:1 of a non-text mark.
+#[test]
+fn the_rail_text_holds_the_text_minimum_in_both_themes() {
+    use craft::theme::{Appearance, Contrast, Mode, Size, TextSize, contrast_ratio};
+    let theme = crate::brand::theme().expect("the Gradespace theme parses");
+    let sizes = new_app().root_env().sizes;
+    for mode in [Mode::Light, Mode::Dark] {
+        let appearance =
+            Appearance { mode, contrast: Contrast::Standard, size: Size::Comfortable, text_size: TextSize::default(), reduced_motion: false };
+        let tokens = craft::theme::resolve_sized(&theme, appearance, None, &sizes).tokens;
+        let ink = super::rail::RailInk::of(&tokens.color);
+        assert!(ink.fill != tokens.color.surface.background, "{mode:?}: the rail is a step from the page");
+        assert!(ink.fill != tokens.color.accent.solid && ink.fill != tokens.color.accent.strong, "{mode:?}: no accent fill");
+        for (what, fg, bg) in [
+            ("a page row", ink.item, ink.fill),
+            ("a row that needs a document", ink.unavailable, ink.fill),
+            ("a row that needs a document, hovered", ink.unavailable, ink.hover),
+            ("the group heading", ink.heading, ink.fill),
+            ("the page shown", ink.selected_text, ink.selected_fill),
+        ] {
+            let ratio = contrast_ratio(fg, bg);
+            assert!(ratio >= 4.5, "{mode:?}: {what} is {ratio:.2}:1");
+        }
+        assert!(contrast_ratio(ink.bar, ink.selected_fill) >= 3.0, "{mode:?}: the bar shows on the shown row");
+    }
+}
+
+/// Without a document the rows that need one are disabled for assistive technology too, not only paler, and take no
+/// click; Home, New, Open and Options stay usable. Back to document shows only with a document open.
+#[test]
+fn rows_that_need_a_document_say_they_are_disabled() {
+    use egui_kittest::kittest::NodeT as _;
+    let mut a = new_app();
+    a.run("file.close", json!({})).unwrap();
+    assert!(!a.has_document());
+    let mut h = file_page(a, "home");
+    assert!(h.query_by_label("Back to document").is_none(), "nothing to go back to");
+    for name in ["Info", "Save", "Save as", "Print", "Export", "Close"] {
+        assert!(h.get_by_label(name).accesskit_node().is_disabled(), "{name} is disabled");
+    }
+    for name in ["Home", "New", "Open", "Options"] {
+        assert!(!h.get_by_label(name).accesskit_node().is_disabled(), "{name} works without a document");
+    }
+    h.get_by_label("Info").click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.backstage_page, "home", "a disabled row opens nothing");
 }

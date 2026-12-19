@@ -58,7 +58,7 @@ pub(super) fn recovery(ui: &mut Ui, app: &mut WordApp) {
 /// Save As: Browse… asks where to save. It has no recent-documents list: clicking one of those
 /// opens it, which is not what Save As is for.
 pub(super) fn save_as(ui: &mut Ui, app: &mut WordApp) {
-    heading(ui, "Save As");
+    heading(ui, "Save as");
     if let Some(error) = app.backstage_state.save_as_error.clone() {
         error_line(ui, &error);
     }

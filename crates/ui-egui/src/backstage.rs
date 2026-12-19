@@ -3,25 +3,17 @@
 mod home;
 mod new_page;
 mod pages;
+mod rail;
 mod thumbs;
 
 use std::cell::{Cell, RefCell};
 
-use craft::behavior::IconId;
-use craft::theme::Variant;
 use craft::theme::variant::Tone;
-use craft::ui::buttons::Button;
-use craft::ui::buttons::ControlPlace;
-use craft::ui::buttons::IconButton;
-use craft::ui::contract::{
-    BodyCx, CollectionEvent, Commands as _, Gap, LeastWidth, Pad, Props as _, Scroll, Show as _, ShowContainer as _, Sizing, clicked,
-};
+use craft::ui::contract::{BodyCx, CollectionEvent, Commands as _, Gap, LeastWidth, Pad, Scroll, Show as _, ShowContainer as _};
 use craft::ui::display::Text;
-use craft::ui::layout_components::{Row, Stack};
+use craft::ui::layout_components::Stack;
 use craft::ui::notices::Notice;
-use craft::ui::primitives::{HAlign, IconSpec};
-use craft::ui::runtime::env::{Label, with_env};
-use craft::ui::runtime::inspect;
+use craft::ui::runtime::env::Label;
 use craft::ui::style::{SurfaceKind, TypeRole};
 use egui::Ui;
 use serde_json::json;
@@ -37,7 +29,7 @@ const PAGES: [(&str, &str, &str); 11] = [
     ("info", "Info", "info"),
     ("recover", "Recover", "recover"),
     ("save", "Save", "save"),
-    ("saveAs", "Save As", "saveAs"),
+    ("saveAs", "Save as", "saveAs"),
     ("print", "Print", "print"),
     ("export", "Export", "export"),
     ("close", "Close", "close"),
@@ -109,6 +101,8 @@ pub(crate) struct BackstageState {
     personal: Option<PersonalListing>,
     /// The New page's search text.
     pub(crate) query: String,
+    /// What Home read for this visit: the handwriting font and the recent files' times.
+    pub(crate) home: home::HomeFacts,
 }
 
 impl BackstageState {
@@ -159,6 +153,7 @@ fn activated<K, E>(events: Vec<CollectionEvent<K, E>>) -> Vec<K> {
 #[derive(Default)]
 struct MenuChoice {
     page: RefCell<Option<&'static str>>,
+    back: Cell<bool>,
     about: Cell<bool>,
     discord: Cell<bool>,
 }
@@ -183,31 +178,49 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
             BackstagePageCommand::Print => {}
         }
     }
-    // The page band, the window's move band, lies over the top of the window; the controls start below it. The side
-    // menu's back button clears it. The page's own margin (production's 30 pt over its title) already reaches below a
-    // title bar's height, so only what the band takes past that margin is cleared there.
+    // The page band, the window's move band, lies over the top of the window; the controls start below it. The rail
+    // clears it. The page's own margin (production's 30 pt over its title) already reaches below a title bar's height,
+    // so only what the band takes past that margin is cleared there.
     let band = cx.shell().and_then(|shell| shell.page_band()).map_or(0.0, |band| band.rect.height());
-    let page_band = (band - craft::ui::contract::pad_of(&craft::ui::runtime::env::Env::of(ui).tokens, Pad::Page)).max(0.0);
+    let env = craft::ui::runtime::env::Env::of(ui);
+    let page_band = (band - craft::ui::contract::pad_of(&env.tokens, Pad::Page)).max(0.0);
     let choice = MenuChoice::default();
     let current = app.ui.backstage_page.clone();
     let show_discord = crate::brand::COMMUNITY_CHAT && app.ui.show_discord;
-    // The row starts at the reading start, so the side menu is at the right in a mirrored interface.
-    let _ = Row::new().fill().show(ui, |ui, _| {
-        side_menu(ui, band, &current, has_document, show_discord, &choice);
-        let print = current == "print";
-        // Stacked rows' spacing between a page's controls, as production's (Browse… over Browse in WordCraft…).
-        // The page stands on the window's background (production's `t.ribbon`, #f9f9f9 light), not the white panel,
-        // a page's margin off the window and the side menu (production's 40 pt sides, 30 pt top).
-        let mut body = Stack::new().fill().pad(Pad::Page).gap(Gap::Stack).surface(SurfaceKind::Background);
-        // The Print page fills the pane and scrolls its settings and its preview itself (#1156).
-        if !print {
-            body = body.scroll(Scroll::vertical());
-        }
-        let _ = body.show(ui, |ui, _| {
-            ui.add_space(page_band);
-            page_body(ui, app, &current);
-        });
+    // The rail at the reading start (the right in a mirrored interface), production's 200 pt wide and as tall as the
+    // window; the page takes the rest.
+    let room = ui.available_rect_before_wrap();
+    let width = LeastWidth::SideMenu.points(&env.tokens).min(room.width());
+    let rtl = crate::i18n::current().rtl();
+    let (rail_rect, page_rect) = if rtl {
+        (
+            egui::Rect::from_min_max(egui::pos2(room.right() - width, room.top()), room.right_bottom()),
+            egui::Rect::from_min_max(room.left_top(), egui::pos2(room.right() - width, room.bottom())),
+        )
+    } else {
+        (
+            egui::Rect::from_min_max(room.left_top(), egui::pos2(room.left() + width, room.bottom())),
+            egui::Rect::from_min_max(egui::pos2(room.left() + width, room.top()), room.right_bottom()),
+        )
+    };
+    let facts = rail::RailFacts { band, current: &current, has_document, show_discord };
+    rail::show(ui, rail_rect, &facts, &choice);
+    let print = current == "print";
+    // Stacked rows' spacing between a page's controls, as production's (Browse… over Browse in WordCraft…). The page
+    // stands on the window's background, a page's margin off the window and the rail.
+    let mut body = Stack::new().fill().pad(Pad::Page).gap(Gap::Stack).surface(SurfaceKind::Background);
+    // The Print page fills the pane and scrolls its settings and its preview itself (#1156).
+    if !print {
+        body = body.scroll(Scroll::vertical());
+    }
+    let _ = body.show_at_taking_room(ui, page_rect, |ui, _| {
+        ui.add_space(page_band);
+        page_body(ui, app, &current);
     });
+    if choice.back.get() {
+        let _ = app.run("ui.backstage", json!({"value": false}));
+        app.canvas.focus_page_after_pass();
+    }
     if let Some(id) = choice.page.take() {
         go_to_page(app, id);
     }
@@ -226,6 +239,10 @@ fn page_body(ui: &mut Ui, app: &mut WordApp, page: &str) {
     if page != "new" {
         app.backstage_state.personal = None;
     }
+    // Likewise Home reads the handwriting fonts and the recent files' times once per visit.
+    if page != "home" {
+        app.backstage_state.home = home::HomeFacts::default();
+    }
     match page {
         "home" => home::home(ui, app),
         "new" => new_page::show(ui, app),
@@ -236,100 +253,6 @@ fn page_body(ui: &mut Ui, app: &mut WordApp, page: &str) {
         "print" | "export" => pages::export(ui, app),
         "options" => crate::options::page(app, ui),
         _ => home::home(ui, app),
-    }
-}
-
-/// The side menu: Back, one button per page (the page buttons are one inspected region, from which
-/// the keytips take their rects), then About and the community link unless the user turned the
-/// community button off, as the title bar's pill does.
-fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, show_discord: bool, choice: &MenuChoice) {
-    // At least the side menu's width and as tall as the window, About at its foot (production's 200 pt full-height
-    // rail); its rows are the side menu place's (production's 38 pt rows of 14 pt names).
-    let _ = Stack::new()
-        .sizing(Sizing::FillHeight)
-        .least_width(LeastWidth::SideMenu)
-        .surface(SurfaceKind::Brand)
-        .label(label("File"))
-        // v0.19.1's row pitch (~42 pt against the 38 pt rows): the theme's tight gap between the page rows.
-        .gap(Gap::Tight)
-        .scroll(Scroll::vertical())
-        .header(move |ui, _| {
-            ui.add_space(band);
-            // The side menu place, so the arrow reads in the rail's white ink, not a panel button's dark ink (#7707).
-            with_env(
-                ui,
-                |overrides| {
-                    overrides.values.set(ControlPlace::SideMenu);
-                },
-                |ui| {
-                    let _ = IconButton::command(IconSpec::svg(IconId::new("chevronLeft")), BackstagePageCommand::Back).show(ui);
-                },
-            );
-        })
-        // The community link above About, both at the reading start, as production's bottom links: rows of the side
-        // menu place too, so they read in the rail's white ink over the brand colour, not a panel button's dark ink.
-        .footer(move |ui, _| {
-            with_env(
-                ui,
-                |overrides| {
-                    overrides.values.set(ControlPlace::SideMenu);
-                },
-                |ui| footer_links(ui, show_discord, choice),
-            );
-        })
-        .show(ui, |ui, _| {
-            let _ = inspect::record(ui, egui::Id::unique("wordcraft-backstage-pages"), |ui| {
-                // The rows are the side menu place's: production's 38 pt rows of 14 pt names.
-                with_env(
-                    ui,
-                    |overrides| {
-                        overrides.values.set(ControlPlace::SideMenu);
-                    },
-                    |ui| page_rows(ui, current, has_document, choice),
-                );
-            });
-        });
-}
-
-/// The side menu's foot: the community link (unless the user turned it off) above About.
-fn footer_links(ui: &mut Ui, show_discord: bool, choice: &MenuChoice) {
-    if show_discord
-        && clicked(
-            &Button::new(label("Discord community"))
-                .id_salt("backstage-discord")
-                .variant(Variant::GHOST)
-                .sizing(Sizing::FillWidth)
-                .align(HAlign::Start)
-                .show(ui),
-        )
-    {
-        choice.discord.set(true);
-    }
-    if clicked(
-        &Button::new(label("About")).id_salt("backstage-about").variant(Variant::GHOST).sizing(Sizing::FillWidth).align(HAlign::Start).show(ui),
-    ) {
-        choice.about.set(true);
-    }
-}
-
-/// The side menu's page rows, one full-width button per page.
-fn page_rows(ui: &mut Ui, current: &str, has_document: bool, choice: &MenuChoice) {
-    for (id, name, icon) in PAGES {
-        // No document open (#1129): Info, Save, Save As, Print and Export are greyed out.
-        let on = has_document || works_without_document(id);
-        let row = Button::new(label(name))
-            .id_salt(("backstage-page", id))
-            .icon(crate::icons::spec(icon))
-            .variant(Variant::GHOST)
-            .sizing(Sizing::FillWidth)
-            // Icon and name at the reading start of the full-width row, as production's menu.
-            .align(HAlign::Start)
-            .selected(current == id)
-            .enabled(on)
-            .show(ui);
-        if clicked(&row) {
-            *choice.page.borrow_mut() = Some(id);
-        }
     }
 }
 

@@ -42,6 +42,23 @@ fn grid(name: Label, wide: u16, high: u16) -> TileGrid<'static, String> {
         .natural_height(true)
 }
 
+/// The built-in template `cards` as a grid of page pictures `(wide, high)`, named `name`; returns the ids chosen.
+pub(super) fn template_grid(
+    ui: &mut Ui,
+    name: &Label,
+    cards: &[Template],
+    (store, source): (&craft::ui::primitives::Thumbnails<ThumbKey>, &thumbs::TemplateThumbs),
+    (wide, high): (u16, u16),
+) -> Vec<String> {
+    let items = keyed(cards, |t: &Template| t.id.clone()).with_text(|t| Cow::Borrowed(t.name.as_str()));
+    let out = grid(name.clone(), wide, high).show_items(ui, &items, &mut |id, _| {
+        let Some(card) = cards.iter().find(|c| &c.id == id) else { return Tile::new(Label::Empty) };
+        let thumb = ThumbKey::Template(card.id.clone());
+        Tile::new(Label::from(card.name.clone())).thumb(ThumbAspect::new(wide, high), move |cx, rect| thumbs::paint(cx, rect, store, source, &thumb))
+    });
+    activated(out.response.events)
+}
+
 /// The user templates folder and its templates (#2852), read from disk. A folder that isn't there
 /// lists nothing.
 fn read_listing(app: &WordApp) -> PersonalListing {
@@ -100,16 +117,7 @@ pub(super) fn show(ui: &mut Ui, app: &mut WordApp) {
         let (wide, high) = thumbs::page_aspect(&region);
         let source = thumbs::TemplateThumbs::of(app, &ctx);
         if !found.is_empty() {
-            let (store, source) = (&store, &source);
-            let cards = template_cards(&found);
-            let items = keyed(&cards, |t: &Template| t.id.clone()).with_text(|t| Cow::Borrowed(t.name.as_str()));
-            let out = grid(label("Templates"), wide, high).show_items(ui, &items, &mut |id, _| {
-                let Some(card) = cards.iter().find(|c| &c.id == id) else { return Tile::new(Label::Empty) };
-                let thumb = ThumbKey::Template(card.id.clone());
-                Tile::new(Label::from(card.name.clone()))
-                    .thumb(ThumbAspect::new(wide, high), move |cx, rect| thumbs::paint(cx, rect, store, source, &thumb))
-            });
-            for id in activated(out.response.events) {
+            for id in template_grid(ui, &label("Templates"), &template_cards(&found), (&store, &source), (wide, high)) {
                 let _ = app.run("file.new", json!({"template": id}));
                 app.ui.backstage = false;
                 app.canvas.focus_page_after_pass();
