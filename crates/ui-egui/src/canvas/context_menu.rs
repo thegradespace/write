@@ -196,6 +196,12 @@ fn rows(app: &mut WordApp, ui: &mut Ui) {
         });
     }
     item(app, ui, "Font…", "ui.dialog", json!({"name": "font"}));
+    // Gradespace Write: a letter in one of the person's handwriting fonts can be written again.
+    if let Some((id, ch)) = crate::dialogs::handwriting::redraw_target(app) {
+        let label = crate::i18n::fmt(tl!("Redraw “{letter}” in my handwriting…"), &[("letter", &ch.to_string())]);
+        let params = json!({"name": "handwritingSetup", "id": id, "char": ch.to_string()});
+        let _ = MenuItem::command(CommandRef::with_params("ui.dialog", params)).label(label).show(ui);
+    }
     item(app, ui, "Paragraph…", "ui.dialog", json!({"name": "paragraph"}));
     item(app, ui, "Link…", "ui.dialog", json!({"name": "link"}));
     item(app, ui, "New Comment", "review.newComment", json!({}));

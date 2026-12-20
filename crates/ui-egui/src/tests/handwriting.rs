@@ -202,6 +202,48 @@ mod ipad {
         assert!(h.state_mut().close_requested(), "stopped: the close goes on at once");
     }
 
+    /// Redraw this letter: the letter before the cursor, in a handwriting font, names that
+    /// handwriting and letter; the setup opens on it, and Write on iPad offers that letter alone.
+    #[test]
+    fn a_letter_in_a_handwriting_font_is_redrawn_on_the_ipad() {
+        let mut a = super::app();
+        // Its own handwriting: other tests add and remove the shared sample at the same time.
+        let mut hw = wordcraft_handwriting::sample_handwriting();
+        hw.id = String::new();
+        hw.name = "Redraw Test Hand".into();
+        let saved = a.run("handwriting.save", json!({"handwriting": hw})).unwrap();
+        let id = saved["id"].as_str().unwrap().to_string();
+        assert!(crate::dialogs::handwriting::redraw_target(&mut a).is_none(), "the text isn't in a handwriting yet");
+        a.run("format.font", json!({"name": "Redraw Test Hand"})).unwrap();
+        a.run("text.insert", json!({"text": "Hag"})).unwrap();
+        assert_eq!(crate::dialogs::handwriting::redraw_target(&mut a), Some((id.clone(), 'g')), "the letter before the cursor");
+
+        a.run("ui.dialog", json!({"name": "handwritingSetup", "id": id, "char": "g"})).unwrap();
+        let mut h = super::harness(a);
+        h.run_steps(4);
+        assert!(h.query_by_label("Writing pad for g").is_some(), "the setup opens on that letter");
+        h.get_by_role_and_label(Role::Button, "Write on iPad").click();
+        h.run_steps(3);
+        let url = form(&h).unwrap().ipad.url().to_string();
+        let ipad = Ipad::open(&url);
+        assert_ne!(ipad.write('A', &[&[(0.3, 0.22), (0.3, 0.71)]]), 200, "only the letter being redrawn is taken");
+        assert_eq!(ipad.write('g', &[&[(0.5, 0.42), (0.5, 0.85)]]), 200);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let is_new = |h: &egui_kittest::Harness<'static, crate::WordApp>| {
+            form(h).unwrap().handwriting.glyphs.get(&'g').is_some_and(|g| {
+                g.strokes.len() == 1 && g.strokes[0].points.first().is_some_and(|p| (p.x - 0.5).abs() < 0.01 && (p.y - 0.42).abs() < 0.01)
+            })
+        };
+        while !is_new(&h) && Instant::now() < deadline {
+            h.run_steps(1);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(is_new(&h), "the g written on the iPad replaces the old one");
+        h.get_by_role_and_label(Role::Button, "Stop").click();
+        h.run_steps(2);
+        h.state_mut().run("handwriting.remove", json!({"id": id})).unwrap();
+    }
+
     /// Characters posted through the server, then the setup's own save: a handwriting with fonts
     /// in all four weights.
     #[test]

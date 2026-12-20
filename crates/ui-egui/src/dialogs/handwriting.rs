@@ -45,11 +45,58 @@ pub(crate) fn open(app: &mut WordApp, name: &str, params: &Value, parent: Option
     match name {
         "handwriting" => Some(open_form(app, parent, HandwritingsForm::default())),
         "handwritingSetup" => {
-            let form = SetupForm::read(app, params.get("id").and_then(Value::as_str))?;
+            let mut form = SetupForm::read(app, params.get("id").and_then(Value::as_str))?;
+            // `{"char"}`: redraw that one letter, on the pad here or on the iPad.
+            let one = params.get("char").and_then(Value::as_str).and_then(|s| {
+                let mut chars = s.chars();
+                chars.next().filter(|_| chars.next().is_none())
+            });
+            if let Some(c) = one
+                && let Some(at) = all_chars().iter().position(|x| *x == c)
+            {
+                form.at = at;
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    form.ipad.only = Some(c);
+                }
+            }
             Some(open_form(app, parent, form))
         }
         _ => None,
     }
+}
+
+/// What Redraw this letter works on: the handwriting whose font the text at the selection is in,
+/// and the letter, the one selected or, with nothing selected, the one just before the cursor.
+/// `None` when the text isn't in one of the person's handwriting fonts or isn't one letter of it.
+pub(crate) fn redraw_target(app: &mut WordApp) -> Option<(String, char)> {
+    let font = wordcraft_engine::cmd::format::cached_state(&app.session).get("font").and_then(Value::as_str)?.to_string();
+    let listed = app.session.run("handwriting.list", &json!({})).ok()?;
+    let id = listed["handwritings"]
+        .as_array()?
+        .iter()
+        .find(|h| h["families"].as_array().is_some_and(|f| f.iter().any(|x| x.as_str() == Some(font.as_str()))))?["id"]
+        .as_str()?
+        .to_string();
+    let chars = all_chars();
+    let one = |text: String| {
+        let mut it = text.chars();
+        match (it.next(), it.next()) {
+            (Some(c), None) if chars.contains(&c) => Some(c),
+            _ => None,
+        }
+    };
+    let (a, b) = app.session.sel.ordered();
+    let ch = if a != b {
+        one(app.session.selected_text())
+    } else if b.off > 0 {
+        let mut before = b.clone();
+        before.off -= 1;
+        one(app.session.doc.copy_range(&before, &b).plain_text())
+    } else {
+        None
+    }?;
+    Some((id, ch))
 }
 
 // ---------------------------------------------------------------------------------------------

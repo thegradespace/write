@@ -43,6 +43,8 @@ pub(crate) struct IpadPanel {
     vpn: bool,
     /// Why the last pairing ended or could not start.
     note: Option<String>,
+    /// Redrawing one letter: the iPad offers that letter alone.
+    pub(crate) only: Option<char>,
 }
 
 impl PartialEq for IpadPanel {
@@ -133,7 +135,11 @@ impl IpadPanel {
         let started = match listen_on() {
             Some(ip) => {
                 self.vpn = !cfg!(test) && wordcraft_pairing::may_be_vpn(ip);
-                Pairing::start_at(ip, pad_setup(pen), Options::default(), notify)
+                let mut setup = pad_setup(pen);
+                if let Some(c) = self.only {
+                    setup.groups = vec![(tl!("Redraw").to_string(), vec![c])];
+                }
+                Pairing::start_at(ip, setup, Options::default(), notify)
             }
             None => Err(StartError::NoNetwork),
         };
