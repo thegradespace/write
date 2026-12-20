@@ -9,8 +9,8 @@
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
-use craft::theme::TypeRole;
 use craft::theme::variant::Tone as NoticeTone;
+use craft::theme::{TypeRole, Variant};
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
@@ -23,7 +23,7 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
 use wordcraft_assistant::{
-    Error, Fix, GROW_QUESTIONS, KeyStore, Kind, Mode, Outcome, Provider, Request, Secret, Suggestion, Task, Tone, Transport, ideas,
+    Error, Fix, GROW_QUESTIONS, KeyStore, Kind, Mode, Outcome, Provider, Request, Secret, Suggestion, Target, Task, Tone, Transport, ideas,
 };
 
 use crate::WordApp;
@@ -43,8 +43,22 @@ pub(crate) enum CoachTab {
 pub(crate) enum Scope {
     /// The selection, by its two ends as `select.range` takes them.
     Selection { anchor: Value, focus: Value },
+    /// The paragraph the cursor was in, by its two ends: an instruction with nothing selected.
+    Paragraph { anchor: Value, focus: Value },
+    /// The whole document by its two ends: an instruction about all of it.
+    Whole { anchor: Value, focus: Value },
     /// The whole document: nothing was selected.
     Document,
+}
+
+impl Scope {
+    /// The two ends of the part that was sent, when it is a part a rewrite can replace.
+    fn range(&self) -> Option<(&Value, &Value)> {
+        match self {
+            Self::Selection { anchor, focus } | Self::Paragraph { anchor, focus } | Self::Whole { anchor, focus } => Some((anchor, focus)),
+            Self::Document => None,
+        }
+    }
 }
 
 /// One answer on show.
@@ -52,9 +66,9 @@ pub(crate) enum Scope {
 pub(crate) enum Card {
     /// Check: a small change to a span.
     Suggestion(Suggestion),
-    /// Shorten and Plainer: a new version of what was selected.
+    /// Shorten, Plainer and an instruction that changes the text: a new version of what was sent.
     Rewrite { task: Task, original: String, replacement: String, scope: Scope },
-    /// Write-up and Ask: text to read, insert or copy.
+    /// Write-up, Ask and an instruction that is answered: text to read, insert or copy.
     Text { task: Task, text: String },
 }
 
@@ -103,7 +117,7 @@ pub(crate) struct Saved {
 pub(crate) struct AssistantPane {
     pub open: bool,
     pub coach_tab: CoachTab,
-    /// The Assist box: a question, or what to write.
+    /// The Assist box: what to do, or a question.
     pub input: String,
     pub planned: Option<Planned>,
     pub running: Option<Running>,
@@ -293,6 +307,75 @@ fn subject(app: &mut WordApp) -> (String, Scope) {
     (document.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(), Scope::Document)
 }
 
+/// The text between two positions, and their ends as `select.range` takes them. The writer's
+/// selection is left as it was.
+fn span(app: &mut WordApp, start: wordcraft_doc::Pos, end: wordcraft_doc::Pos) -> (String, Value, Value) {
+    let kept = app.session.sel.clone();
+    app.session.sel = wordcraft_engine::Selection { anchor: start, focus: end };
+    let found = app.run("document.selection", json!({})).unwrap_or_default();
+    app.session.sel = kept;
+    let text = found.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+    (text, found["anchor"].clone(), found["focus"].clone())
+}
+
+/// Whether a rewrite of the whole document would keep it whole: only paragraphs of text, with no
+/// tables, pictures or fields that a plain-text version would lose.
+fn plain_body(app: &WordApp) -> bool {
+    app.session.doc.body.iter().all(|block| match &**block {
+        wordcraft_doc::Block::Para(p) => p.objects.is_empty(),
+        _ => false,
+    })
+}
+
+/// What an instruction is about: the selection; with nothing selected, the whole document for a
+/// question or a request about all of it, otherwise the paragraph the cursor is in. `Err` is the
+/// message for the pane when there is nothing it can work on.
+fn instruct_target(app: &mut WordApp, instruction: &str) -> Result<(String, Scope, Target), String> {
+    let selection = app.run("document.selection", json!({})).unwrap_or_default();
+    let selected = selection.get("text").and_then(Value::as_str).unwrap_or_default();
+    if !selected.trim().is_empty() {
+        let scope = Scope::Selection { anchor: selection["anchor"].clone(), focus: selection["focus"].clone() };
+        return Ok((selected.to_owned(), scope, Target::Selection));
+    }
+    if wordcraft_assistant::is_question(instruction) {
+        let document = app.run("document.text", json!({})).unwrap_or_default();
+        return Ok((document.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(), Scope::Document, Target::Document));
+    }
+    if wordcraft_assistant::about_whole_document(instruction) {
+        let story = wordcraft_doc::StoryRef::Body;
+        let (start, end) = (app.session.doc.start_of(story), app.session.doc.end_of(story));
+        let (text, anchor, focus) = span(app, start, end);
+        if wordcraft_assistant::word_count(&text) > wordcraft_assistant::MAX_REWRITE_WORDS {
+            let most = wordcraft_assistant::MAX_REWRITE_WORDS.to_string();
+            return Err(fmt(tl!("The document is too long to work on in one go (over {n} words). Select a part of it instead."), &[("n", &most)]));
+        }
+        if !plain_body(app) {
+            return Err(
+                tl!("This document has tables, pictures or fields, so it can't be rewritten in one go. Select a part of it instead.").to_string()
+            );
+        }
+        return Ok((text, Scope::Whole { anchor, focus }, Target::Document));
+    }
+    let at = app.session.sel.focus.clone();
+    let Some(length) = app.session.doc.para_at(&at).map(wordcraft_doc::Paragraph::len) else {
+        return Err(tl!("Put the cursor in a paragraph, or select the text to work on.").to_string());
+    };
+    let start = wordcraft_doc::Pos { off: 0, ..at.clone() };
+    let end = wordcraft_doc::Pos { off: length, ..at };
+    let (text, anchor, focus) = span(app, start, end);
+    Ok((text, Scope::Paragraph { anchor, focus }, Target::Paragraph))
+}
+
+/// Go: plans what the writer typed in the Assist box.
+pub(crate) fn go(app: &mut WordApp, ctx: Option<&egui::Context>) {
+    let instruction = app.assistant.input.trim().to_owned();
+    if instruction.is_empty() {
+        return;
+    }
+    // The target is settled in `ask`, from the selection and the caret as they are now.
+    ask(app, Task::Instruct { instruction, target: Target::Paragraph }, ctx);
+}
+
 /// Plans `task` on the current selection or document. It is sent at once when the writer has
 /// turned the question off; otherwise the pane shows what would go and waits for Send.
 pub(crate) fn ask(app: &mut WordApp, task: Task, ctx: Option<&egui::Context>) {
@@ -302,9 +385,25 @@ pub(crate) fn ask(app: &mut WordApp, task: Task, ctx: Option<&egui::Context>) {
     if st.running.is_some() {
         return;
     }
-    let (text, scope) = subject(app);
+    let (task, text, scope) = match task {
+        Task::Instruct { instruction, .. } => match instruct_target(app, &instruction) {
+            Ok((text, scope, target)) => (Task::Instruct { instruction, target }, text, scope),
+            Err(message) => {
+                app.assistant.message = Some(message);
+                return;
+            }
+        },
+        task => {
+            let (text, scope) = subject(app);
+            (task, text, scope)
+        }
+    };
     if text.trim().is_empty() {
-        app.assistant.message = Some(tl!("There is no text to send yet.").to_string());
+        let message = match scope {
+            Scope::Paragraph { .. } => tl!("This paragraph is empty. Put the cursor in a paragraph with text, or select the text to work on."),
+            _ => tl!("There is no text to send yet."),
+        };
+        app.assistant.message = Some(message.to_string());
         return;
     }
     if matches!(task, Task::Shorten | Task::Plainer) && scope == Scope::Document {
@@ -418,6 +517,11 @@ fn finish(app: &mut WordApp, planned: &Planned, result: Result<Outcome, Error>) 
             st.cards = found.into_iter().map(Card::Suggestion).collect();
         }
         Ok(Outcome::Rewrite(replacement)) => {
+            if replacement.trim() == planned.request.text.trim() {
+                st.cards.clear();
+                st.message = Some(tl!("Nothing to change.").to_string());
+                return;
+            }
             st.cards = vec![Card::Rewrite { task, original: planned.request.text.clone(), replacement, scope: planned.scope.clone() }];
         }
         Ok(Outcome::Text(text)) => st.cards = vec![Card::Text { task, text }],
@@ -471,14 +575,15 @@ pub(crate) fn same_document(app: &mut WordApp) -> bool {
 /// and the Find dialog keeps what the writer last searched for.
 fn select_text(app: &mut WordApp, text: &str) -> bool {
     // Where to look: the part that was sent.
-    let within = match app.assistant.about.as_ref().map(|(_, scope)| scope.clone()) {
-        Some(Scope::Selection { anchor, focus }) => {
+    let range = app.assistant.about.as_ref().and_then(|(_, scope)| scope.range().map(|(a, f)| (a.clone(), f.clone())));
+    let within = match range {
+        Some((anchor, focus)) => {
             if app.run("select.range", json!({"anchor": anchor, "focus": focus})).is_err() {
                 return false;
             }
             Some(app.session.sel.ordered())
         }
-        _ => None,
+        None => None,
     };
     match &within {
         Some((start, _)) => app.session.sel = wordcraft_engine::Selection::caret(start.clone()),
@@ -512,6 +617,9 @@ fn insert(app: &mut WordApp, text: &str) -> bool {
     app.session.prefs.typing_replaces_selection = true;
     if std::mem::take(&mut app.assistant.join_next) {
         app.session.join_next_undo();
+    } else {
+        // A change from the assistant is its own undo step, never part of the writer's typing.
+        app.session.close_typing();
     }
     let done = app.run("text.insert", json!({"text": text, "raw": true, "paragraphs": paragraphs})).is_ok();
     app.session.prefs.typing_replaces_selection = typing_replaces;
@@ -527,10 +635,15 @@ pub(crate) fn accept(app: &mut WordApp, at: usize) -> bool {
     let Some(card) = app.assistant.cards.get(at).cloned() else { return false };
     let done = match &card {
         Card::Suggestion(s) => select_text(app, &s.original) && insert(app, &s.replacement),
-        Card::Rewrite { original, replacement, scope: Scope::Selection { anchor, focus }, .. } => {
-            app.run("select.range", json!({"anchor": anchor, "focus": focus})).is_ok()
-                && app.session.selected_text() == *original
-                && insert(app, replacement)
+        Card::Rewrite { original, replacement, scope, .. } if scope.range().is_some() => {
+            let (anchor, focus) = scope.range().unwrap_or((&Value::Null, &Value::Null));
+            let kept = app.session.sel.clone();
+            let fits = app.run("select.range", json!({"anchor": anchor, "focus": focus})).is_ok() && app.session.selected_text() == *original;
+            if !fits {
+                // The writer's selection stays where it was.
+                app.session.sel = kept;
+            }
+            fits && insert(app, replacement)
         }
         Card::Rewrite { .. } | Card::Text { .. } => false,
     };
@@ -676,6 +789,7 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui) {
         app.assistant.planned = None;
         app.assistant.message = None;
     }
+    ready_to_send(app, ui);
     if !connected(app) {
         Notice::new(NoticeTone::Info, tl!("Add a key in Options > Assistant.").to_string()).show(ui);
         if Button::new(tl!("Open Options")).show(ui).clicked() {
@@ -711,25 +825,35 @@ fn status(app: &mut WordApp, ui: &mut Ui) {
     }
 }
 
-/// The question before sending, the spinner while waiting, and Stop.
-fn progress(app: &mut WordApp, ui: &mut Ui) {
-    if let Some(planned) = app.assistant.planned.clone() {
-        Notice::new(NoticeTone::Info, sending(&planned)).show(ui);
-        let mut go = None;
+/// The question before sending, as a card at the top of the pane: what will go, how much of it
+/// and where to, with Send. Nothing leaves this computer until Send is pressed.
+fn ready_to_send(app: &mut WordApp, ui: &mut Ui) {
+    let Some(planned) = app.assistant.planned.clone() else { return };
+    let mut go = None;
+    Section::fixed(tl!("Ready to send").to_string()).show(ui, |ui, _| {
+        Text::new(sending(&planned)).show(ui);
+        if let Task::Instruct { instruction, .. } = &planned.request.task {
+            Text::new(format!("“{instruction}”")).italic().shade(Shade::Faint).show(ui);
+        }
         Row::new().show(ui, |ui, _| {
-            if Button::new(tl!("Send")).show(ui).clicked() {
+            if Button::new(tl!("Send")).variant(Variant::PRIMARY).show(ui).clicked() {
                 go = Some(true);
             }
             if Button::new(tl!("Cancel")).show(ui).clicked() {
                 go = Some(false);
             }
         });
-        match go {
-            Some(true) => confirm(app, Some(ui.ctx())),
-            Some(false) => app.assistant.planned = None,
-            None => {}
-        }
+        Text::new(tl!("You can stop asking first in Options > Assistant.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+    });
+    match go {
+        Some(true) => confirm(app, Some(ui.ctx())),
+        Some(false) => app.assistant.planned = None,
+        None => {}
     }
+}
+
+/// The spinner while waiting, and Stop.
+fn progress(app: &mut WordApp, ui: &mut Ui) {
     if app.assistant.running.as_ref().is_some_and(|r| !r.planned.test) {
         let mut halt = false;
         Row::new().show(ui, |ui, _| {
@@ -757,24 +881,22 @@ fn assist(app: &mut WordApp, ui: &mut Ui) {
             task = Some(Task::Plainer);
         }
     });
-    TextField::new(label(tl!("Ask about this document…")), Bind::bound(&mut app.assistant.input))
-        .placeholder(label(tl!("Ask about this document…")))
+    TextField::new(label(tl!("Tell it what to do, or ask a question")), Bind::bound(&mut app.assistant.input))
+        .placeholder(label(tl!("For example: correct my spelling and grammar")))
         .lines(3)
         .wraps()
         .sizing(Sizing::FillWidth)
         .show(ui);
-    let typed = app.assistant.input.trim().to_owned();
-    Row::new().show(ui, |ui, _| {
-        if Button::new(tl!("Ask")).enabled(!busy && !typed.is_empty()).show(ui).clicked() {
-            task = Some(Task::Ask(typed.clone()));
-        }
-        if Button::new(tl!("Write-up")).enabled(!busy && !typed.is_empty()).show(ui).clicked() {
-            task = Some(Task::WriteUp(typed.clone()));
-        }
-    });
-    Text::new(tl!("Type a question, or what to write, then choose Ask or Write-up.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+    let typed = !app.assistant.input.trim().is_empty();
+    let go_clicked = Button::new(tl!("Go")).variant(Variant::PRIMARY).enabled(!busy && typed).show(ui).clicked();
+    Text::new(tl!("Works on your selection, or the paragraph your cursor is in. Say “whole document” to work on all of it."))
+        .role(TypeRole::Caption)
+        .shade(Shade::Faint)
+        .show(ui);
     if let Some(task) = task {
         ask(app, task, Some(ui.ctx()));
+    } else if go_clicked {
+        go(app, Some(ui.ctx()));
     }
     status(app, ui);
     cards(app, ui);
@@ -793,6 +915,7 @@ fn task_label(task: &Task) -> &'static str {
         Task::Shorten => "Shorter version",
         Task::Plainer => "Plainer version",
         Task::WriteUp(_) => "Write-up",
+        Task::Instruct { .. } => "Suggested rewrite",
         _ => "Answer",
     }
 }
@@ -832,6 +955,12 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
             }
             Card::Rewrite { task, original, replacement, .. } => {
                 Section::fixed(tl!(task_label(task)).to_string()).show(ui, |ui, _| {
+                    if matches!(task, Task::Instruct { .. }) {
+                        // A correction can be a word or two in a long paragraph: show both.
+                        Text::new(tl!("Before")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+                        Text::new(original.clone()).shade(Shade::Faint).show(ui);
+                        Text::new(tl!("After")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+                    }
                     Text::new(replacement.clone()).show(ui);
                     let (from, to) =
                         (wordcraft_assistant::word_count(original).to_string(), wordcraft_assistant::word_count(replacement).to_string());
@@ -843,7 +972,8 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
                         if Button::new(tl!("Accept")).show(ui).clicked() {
                             action = Some(CardAction::Accept(at));
                         }
-                        if Button::new(tl!("Dismiss")).show(ui).clicked() {
+                        let reject = if matches!(task, Task::Instruct { .. }) { tl!("Reject") } else { tl!("Dismiss") };
+                        if Button::new(reject).show(ui).clicked() {
                             action = Some(CardAction::Dismiss(at));
                         }
                         if Button::new(tl!("Try again")).show(ui).clicked() {
@@ -853,7 +983,8 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
                 });
             }
             Card::Text { task, text } => {
-                Section::fixed(tl!(task_label(task)).to_string()).show(ui, |ui, _| {
+                let title = if matches!(task, Task::Instruct { .. }) { "Answer" } else { task_label(task) };
+                Section::fixed(tl!(title).to_string()).show(ui, |ui, _| {
                     Text::new(text.clone()).show(ui);
                     Row::new().show(ui, |ui, _| {
                         if Button::new(tl!("Insert below")).show(ui).clicked() {
@@ -1208,14 +1339,20 @@ pub fn show_samples(app: &mut WordApp) {
             replacement: "They are going".to_owned(),
             why: "“Their” shows ownership; this needs “they are”.".to_owned(),
         }),
+    ];
+    // What Go gives for "correct this" in a paragraph: the before and the after.
+    st.cards.insert(
+        0,
         Card::Rewrite {
-            task: Task::Shorten,
-            original: "Rent is the obvious reason, but it is not the best one. A shared room puts your work next to work you would never have seen otherwise."
+            task: Task::Instruct { instruction: "correct this".to_owned(), target: Target::Paragraph },
+            original: "Rent is the obvious reason, but its not the best one. A shared room put your work next to work you would never of seen otherwise."
                 .to_owned(),
-            replacement: "Rent is the obvious reason, not the best: a shared room shows you work you would never otherwise see.".to_owned(),
+            replacement: "Rent is the obvious reason, but it’s not the best one. A shared room puts your work next to work you would never have seen otherwise."
+                .to_owned(),
             scope: Scope::Document,
         },
-    ];
+    );
+    st.input = "correct this".to_owned();
     st.fixes = vec![
         FixCard {
             fix: Fix {
@@ -1248,11 +1385,13 @@ pub fn show_samples(app: &mut WordApp) {
     // The notes were read in Balanced and Harsh is now chosen, so the pane offers to reword them.
     st.fixes_tone = Some(Tone::Balanced);
     app.ui.assistant.tone = Tone::Harsh;
-    // A Check waiting for Send, so the question before sending is on show.
-    let text = app.run("document.text", json!({})).ok().and_then(|v| v["text"].as_str().map(str::to_owned)).unwrap_or_default();
+    // An instruction waiting for Send, so the question before sending is on show.
+    let text = "Rent is the obvious reason, but its not the best one. A shared room put your work next to work you would never of seen otherwise."
+        .to_owned();
     let document = app.session.document_id();
-    app.assistant.planned =
-        Some(Planned { request: Request { task: Task::Check, text }, scope: Scope::Document, provider: Provider::Claude, test: false, document });
+    let task = Task::Instruct { instruction: "correct this".to_owned(), target: Target::Paragraph };
+    let scope = Scope::Paragraph { anchor: Value::Null, focus: Value::Null };
+    app.assistant.planned = Some(Planned { request: Request { task, text }, scope, provider: Provider::Claude, test: false, document });
 }
 
 /// The question before sending: what will leave this computer, how much of it, and where to.
@@ -1262,7 +1401,7 @@ pub(crate) fn sending(planned: &Planned) -> String {
     use wordcraft_assistant::word_count;
     let request = &planned.request;
     let theirs = match &request.task {
-        Task::Ask(extra) | Task::WriteUp(extra) => word_count(extra),
+        Task::Ask(extra) | Task::WriteUp(extra) | Task::Instruct { instruction: extra, .. } => word_count(extra),
         Task::Grow { answers } => answers.iter().map(|(q, a)| word_count(q) + word_count(a)).sum(),
         _ => 0,
     };
@@ -1273,6 +1412,8 @@ pub(crate) fn sending(planned: &Planned) -> String {
     }
     match planned.scope {
         Scope::Selection { .. } => fmt(tl!("This sends your selection to {provider}: {n} words in all."), &values),
+        Scope::Paragraph { .. } => fmt(tl!("This sends the paragraph your cursor is in to {provider}: {n} words in all."), &values),
+        Scope::Whole { .. } => fmt(tl!("This sends the whole document to {provider}: {n} words in all."), &values),
         Scope::Document => fmt(tl!("Nothing is selected, so this sends the whole document to {provider}: {n} words in all."), &values),
     }
 }
