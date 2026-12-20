@@ -674,3 +674,71 @@ fn with_memory_off_nothing_is_kept_or_sent_and_forget_clears_it() {
 fn now_seconds() -> i64 {
     i64::try_from(web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).unwrap().as_secs()).unwrap()
 }
+
+const PACK: &str = r#"{"title": "How rivers shape the land", "objectives": ["Name three kinds of erosion"],
+"slides": [{"title": "What a river does", "points": ["It wears land away"]}, {"title": "Erosion", "points": ["Abrasion"]}],
+"questions": ["What is erosion?", "Name two kinds."], "criteria": ["Key terms", "Diagram"]}"#;
+
+#[test]
+fn a_lesson_pack_sends_only_the_topic_and_saves_three_files() {
+    let (mut a, service) = app_with("A private note about a pupil called Sam.", PACK);
+    a.assistant.lesson_topic = "How rivers shape the land".into();
+    a.assistant.lesson_for = "Year 8 geography".into();
+    assistant::plan_pack(&mut a, None);
+    assert_eq!(a.assistant.sent, 0, "it waits for Send like every request");
+    let asked = assistant::sending(a.assistant.planned.as_ref().unwrap());
+    assert!(asked.contains("the topic and who the lesson is for") && asked.contains("Nothing from your document"), "{asked}");
+    assert!(asked.contains("8 words"), "{asked}");
+    assistant::confirm(&mut a, None);
+    settle(&mut a);
+    let sent = service.asked.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].contains("How rivers shape the land") && sent[0].contains("Year 8 geography"));
+    assert!(!sent[0].contains("Sam") && !sent[0].contains("private note"), "nothing of the document goes: {}", sent[0]);
+    assert_eq!(text(&mut a), "A private note about a pupil called Sam.", "the document is not touched");
+    let Some(assistant::Card::Pack(pack)) = a.assistant.cards.first().cloned() else { panic!("no pack card: {:?}", a.assistant.cards) };
+    assert_eq!(pack.slides.len(), 2);
+
+    // Saved to a folder of its own, with no other app's tool to hand.
+    let home = std::env::temp_dir().join(format!("gs-pack-ui-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    a.assistant.pack_home = Some(home.clone());
+    a.assistant.pack_tools = home.join("no-tools");
+    assistant::save_pack(&mut a, pack, None);
+    for _ in 0..2000 {
+        assistant::poll(&mut a);
+        if a.assistant.pack_saving.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let saved = a.assistant.pack_saved.clone().expect("the pack was saved");
+    assert_eq!(saved.folder, home.join("How rivers shape the land"));
+    assert_eq!(saved.files.len(), 3);
+    assert!(saved.files.iter().all(|f| f.is_file()));
+    assert!(std::fs::read_to_string(&saved.files[1]).unwrap().contains("1. What is erosion?"));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn the_lesson_pack_card_shows_the_plan_and_where_it_was_saved() {
+    let (mut a, _) = app_with("Notes.", PACK);
+    a.ui.assistant.ask_first = false;
+    a.assistant.lesson_topic = "Rivers".into();
+    assistant::plan_pack(&mut a, None);
+    settle(&mut a);
+    a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
+    let mut h = harness(a);
+    h.run_steps(4);
+    assert!(h.query_all_by_label("Lesson pack").next().is_some());
+    assert!(h.query_all_by_label_contains("2 slides, a worksheet of 2 questions").next().is_some());
+    assert!(h.query_by_label("Save lesson pack").is_some() && h.query_by_label("Open worksheet").is_none());
+    h.state_mut().assistant.pack_saved = Some(crate::lesson_pack::Saved {
+        folder: "/Users/t/Documents/Lesson packs/Rivers".into(),
+        files: vec!["/x/Slides.pptx".into(), "/x/Worksheet.docx".into(), "/x/Mark book.xlsx".into()],
+        notes: vec![],
+    });
+    h.run_steps(3);
+    assert!(h.query_all_by_label_contains("Saved in /Users/t/Documents/Lesson packs/Rivers").next().is_some());
+    assert!(h.query_by_label("Open worksheet").is_some() && h.query_by_label("Save lesson pack").is_none());
+}

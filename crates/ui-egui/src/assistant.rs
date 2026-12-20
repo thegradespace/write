@@ -70,6 +70,8 @@ pub(crate) enum Card {
     Rewrite { task: Task, original: String, replacement: String, scope: Scope },
     /// Write-up, Ask and an instruction that is answered: text to read, insert or copy.
     Text { task: Task, text: String },
+    /// A lesson pack's plan, to save as a deck, a worksheet and a mark book.
+    Pack(wordcraft_assistant::pack::Pack),
 }
 
 /// A Coach fix and whether the writer kept it as a note.
@@ -148,6 +150,15 @@ pub(crate) struct AssistantPane {
     pub join_next: bool,
     /// The tone the Coach's notes on show are worded in.
     pub fixes_tone: Option<Tone>,
+    /// Lesson pack: the topic and who the lesson is for, as typed.
+    pub lesson_topic: String,
+    pub lesson_for: String,
+    /// Lesson pack: the files being written, and the last pack saved.
+    pub pack_saving: Option<Receiver<Result<crate::lesson_pack::Saved, String>>>,
+    pub pack_saved: Option<crate::lesson_pack::Saved>,
+    /// Where packs are saved and where the apps' tools are. Tests point both elsewhere.
+    pub pack_home: Option<std::path::PathBuf>,
+    pub pack_tools: std::path::PathBuf,
 }
 
 impl Default for AssistantPane {
@@ -176,6 +187,12 @@ impl Default for AssistantPane {
             about: None,
             join_next: false,
             fixes_tone: None,
+            lesson_topic: String::new(),
+            lesson_for: String::new(),
+            pack_saving: None,
+            pack_saved: None,
+            pack_home: crate::lesson_pack::home(),
+            pack_tools: wordcraft_convert::tools_dir(),
         }
     }
 }
@@ -432,6 +449,53 @@ pub(crate) fn ask(app: &mut WordApp, task: Task, ctx: Option<&egui::Context>) {
     }
 }
 
+/// Plans a lesson pack on the topic typed. Only the topic and who the lesson is for are sent:
+/// nothing from the document.
+pub(crate) fn plan_pack(app: &mut WordApp, ctx: Option<&egui::Context>) {
+    let st = &mut app.assistant;
+    st.message = None;
+    st.error = None;
+    let (topic, audience) = (st.lesson_topic.trim().to_owned(), st.lesson_for.trim().to_owned());
+    if st.running.is_some() || topic.is_empty() {
+        return;
+    }
+    let audience = if audience.is_empty() { "A general class".to_owned() } else { audience };
+    let document = app.session.document_id();
+    let request = Request::new(Task::LessonPack { topic, audience }, "");
+    let planned = Planned { request, scope: Scope::Document, provider: app.ui.assistant.provider, test: false, document };
+    if app.ui.assistant.ask_first {
+        app.assistant.planned = Some(planned);
+    } else {
+        send(app, planned, ctx);
+    }
+}
+
+/// Saves the pack on show as three files, off the interface's thread: each is made by its own
+/// app's tool, which takes a moment.
+pub(crate) fn save_pack(app: &mut WordApp, pack: wordcraft_assistant::pack::Pack, ctx: Option<&egui::Context>) {
+    if app.assistant.pack_saving.is_some() {
+        return;
+    }
+    let Some(home) = app.assistant.pack_home.clone() else {
+        app.assistant.message = Some(tl!("Your Documents folder could not be found, so the pack was not saved.").to_string());
+        return;
+    };
+    let font = crate::widgets::font_box::handwriting_families(app).first().cloned();
+    let tools = app.assistant.pack_tools.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let wake = ctx.cloned();
+    app.host.jobs().spawn(
+        "lesson-pack",
+        Box::new(move || {
+            let _ = tx.send(crate::lesson_pack::save(&pack, &home, &tools, font.as_deref()));
+            if let Some(ctx) = &wake {
+                ctx.request_repaint();
+            }
+        }),
+    );
+    app.assistant.pack_saving = Some(rx);
+}
+
 /// Plans the notes on show again in the chosen tone. Only the notes are sent, not the writing.
 pub(crate) fn retone(app: &mut WordApp, ctx: Option<&egui::Context>) {
     let st = &mut app.assistant;
@@ -497,6 +561,20 @@ pub(crate) fn stop(app: &mut WordApp) {
 
 /// Once per frame: takes a finished request's answer.
 pub(crate) fn poll(app: &mut WordApp) {
+    if let Some(saving) = app.assistant.pack_saving.as_ref() {
+        match saving.try_recv() {
+            Ok(Ok(saved)) => {
+                app.assistant.pack_saved = Some(saved);
+                app.assistant.pack_saving = None;
+            }
+            Ok(Err(why)) => {
+                app.assistant.message = Some(fmt(tl!("The lesson pack could not be saved: {why}"), &[("why", &why)]));
+                app.assistant.pack_saving = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => app.assistant.pack_saving = None,
+        }
+    }
     let Some(running) = app.assistant.running.as_ref() else { return };
     let result = match running.done.try_recv() {
         Ok(result) => result,
@@ -556,6 +634,10 @@ fn finish(app: &mut WordApp, planned: &Planned, result: Result<Outcome, Error>) 
         Ok(Outcome::Question(question)) => {
             st.grow.question = Some(question);
             st.grow.answer.clear();
+        }
+        Ok(Outcome::Pack(pack)) => {
+            st.pack_saved = None;
+            st.cards = vec![Card::Pack(pack)];
         }
         Ok(Outcome::Connected) => {}
     }
@@ -662,7 +744,7 @@ pub(crate) fn accept(app: &mut WordApp, at: usize) -> bool {
             }
             fits && insert(app, replacement)
         }
-        Card::Rewrite { .. } | Card::Text { .. } => false,
+        Card::Rewrite { .. } | Card::Text { .. } | Card::Pack(_) => false,
     };
     if done {
         app.assistant.cards.remove(at);
@@ -974,10 +1056,31 @@ fn assist(app: &mut WordApp, ui: &mut Ui) {
         .role(TypeRole::Caption)
         .shade(Shade::Faint)
         .show(ui);
+    let mut plan = false;
+    Section::fixed(tl!("Plan a lesson").to_string()).show(ui, |ui, _| {
+        Text::new(tl!("Topic")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+        TextField::new(label(tl!("Topic")), Bind::bound(&mut app.assistant.lesson_topic))
+            .placeholder(label(tl!("For example: how rivers shape the land")))
+            .sizing(Sizing::FillWidth)
+            .show(ui);
+        Text::new(tl!("Who it is for")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+        TextField::new(label(tl!("Who it is for")), Bind::bound(&mut app.assistant.lesson_for))
+            .placeholder(label(tl!("For example: Year 8 geography")))
+            .sizing(Sizing::FillWidth)
+            .show(ui);
+        let ready = !busy && !app.assistant.lesson_topic.trim().is_empty();
+        plan = Button::new(tl!("Plan lesson pack")).enabled(ready).show(ui).clicked();
+        Text::new(tl!("Plans a slide deck, a worksheet and a mark book that match, and saves them in Documents > Lesson packs. Only the topic and who it is for are sent."))
+            .role(TypeRole::Caption)
+            .shade(Shade::Faint)
+            .show(ui);
+    });
     if let Some(task) = task {
         ask(app, task, Some(ui.ctx()));
     } else if go_clicked {
         go(app, Some(ui.ctx()));
+    } else if plan {
+        plan_pack(app, Some(ui.ctx()));
     }
     status(app, ui);
     cards(app, ui);
@@ -1006,6 +1109,8 @@ enum CardAction {
     Accept(usize),
     Dismiss(usize),
     Retry(Task),
+    SavePack(wordcraft_assistant::pack::Pack),
+    Open(std::path::PathBuf),
     InsertBelow(String),
     Copy(String),
 }
@@ -1080,6 +1185,57 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
                     });
                 });
             }
+            Card::Pack(pack) => {
+                Section::fixed(tl!("Lesson pack").to_string()).show(ui, |ui, _| {
+                    Text::new(pack.title.clone()).role(TypeRole::BodyStrong).show(ui);
+                    let (slides, questions, criteria) =
+                        (pack.slides.len().to_string(), pack.questions.len().to_string(), pack.criteria.len().to_string());
+                    Text::new(fmt(
+                        tl!("{slides} slides, a worksheet of {questions} questions and a mark book with {criteria} things to mark."),
+                        &[("slides", &slides), ("questions", &questions), ("criteria", &criteria)],
+                    ))
+                    .show(ui);
+                    for slide in &pack.slides {
+                        Text::new(format!("• {}", slide.title)).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+                    }
+                    Text::new(tl!("Read it through before you teach from it: the plan is a draft, and facts in it can be wrong."))
+                        .role(TypeRole::Caption)
+                        .shade(Shade::Faint)
+                        .show(ui);
+                    if let Some(saved) = app.assistant.pack_saved.clone() {
+                        Notice::new(NoticeTone::Good, fmt(tl!("Saved in {folder}"), &[("folder", &saved.folder.display().to_string())])).show(ui);
+                        for file in &saved.files {
+                            let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            Text::new(format!("• {name}")).show(ui);
+                        }
+                        for note in &saved.notes {
+                            Text::new(note.clone()).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+                        }
+                    }
+                    Row::new().show(ui, |ui, _| {
+                        let saving = app.assistant.pack_saving.is_some();
+                        match app.assistant.pack_saved.as_ref().and_then(|s| s.files.get(1)).cloned() {
+                            Some(worksheet) => {
+                                if Button::new(tl!("Open worksheet")).variant(Variant::PRIMARY).show(ui).clicked() {
+                                    action = Some(CardAction::Open(worksheet));
+                                }
+                            }
+                            None if saving => {
+                                Spinner::new().show(ui);
+                                Text::new(tl!("Saving the three files…")).show(ui);
+                            }
+                            None => {
+                                if Button::new(tl!("Save lesson pack")).variant(Variant::PRIMARY).show(ui).clicked() {
+                                    action = Some(CardAction::SavePack(pack.clone()));
+                                }
+                            }
+                        }
+                        if !saving && Button::new(tl!("Dismiss")).show(ui).clicked() {
+                            action = Some(CardAction::Dismiss(at));
+                        }
+                    });
+                });
+            }
         }
     }
     let suggestions = shown.iter().filter(|c| matches!(c, Card::Suggestion(_))).count();
@@ -1094,6 +1250,12 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
             app.assistant.cards.remove(at);
         }
         Some(CardAction::Retry(task)) => ask(app, task, Some(ui.ctx())),
+        Some(CardAction::SavePack(pack)) => save_pack(app, pack, Some(ui.ctx())),
+        Some(CardAction::Open(path)) => {
+            if let Err(why) = app.open_file(&path.to_string_lossy(), None) {
+                app.assistant.message = Some(why);
+            }
+        }
         Some(CardAction::InsertBelow(text)) => {
             if !insert_below(app, &text) {
                 app.assistant.message = Some(changed());
@@ -1569,6 +1731,34 @@ pub fn show_samples(app: &mut WordApp) {
 
 /// The question before sending: what will leave this computer, how much of it, and where to.
 /// The count is of all the writer's words that go: the text and any question, instruction or
+/// A lesson pack on show in the Assist tab, saved, for screenshots. Nothing is sent or written.
+pub fn show_pack_sample(app: &mut WordApp) {
+    // A made-up key in memory and a transport that sends nothing, set before the pane opens: a
+    // sample screen must reach neither the keychain (which would stop to ask) nor a service.
+    let keys = MemoryKeys::default();
+    let _ = keys.store(Provider::Claude, &Secret::new("sample-key-not-real-4f2a"));
+    app.assistant.keys = Arc::new(keys);
+    app.assistant.transport = Arc::new(Offline);
+    open(app, &json!({"mode": "assist"}));
+    let st = &mut app.assistant;
+    st.planned = None;
+    st.lesson_topic = "How rivers shape the land".to_owned();
+    st.lesson_for = "Year 8 geography".to_owned();
+    let reply = r#"{"title": "How rivers shape the land", "objectives": ["Name the four kinds of erosion"],
+        "slides": [{"title": "Rivers at work", "points": ["a"]}, {"title": "Erosion: how rivers wear land away", "points": ["a"]},
+        {"title": "Transport: how rivers carry their load", "points": ["a"]}, {"title": "Deposition: when rivers drop their load", "points": ["a"]},
+        {"title": "Landforms along the river", "points": ["a"]}, {"title": "Recap", "points": ["a"]}],
+        "questions": ["a", "b", "c", "d", "e", "f", "g", "h"], "criteria": ["Key terms", "Processes", "Explanations", "Landforms"]}"#;
+    if let Some(pack) = wordcraft_assistant::pack::Pack::parse(reply) {
+        st.cards = vec![Card::Pack(pack)];
+    }
+    st.pack_saved = Some(crate::lesson_pack::Saved {
+        folder: "Documents/Lesson packs/How rivers shape the land".into(),
+        files: vec!["Slides.pptx".into(), "Worksheet.docx".into(), "Mark book.xlsx".into()],
+        notes: Vec::new(),
+    });
+}
+
 /// earlier answers, not only the selection.
 pub(crate) fn sending(planned: &Planned) -> String {
     use wordcraft_assistant::word_count;
@@ -1578,6 +1768,13 @@ pub(crate) fn sending(planned: &Planned) -> String {
         Task::Grow { answers } => answers.iter().map(|(q, a)| word_count(q) + word_count(a)).sum(),
         _ => 0,
     };
+    if let Task::LessonPack { topic, audience } = &request.task {
+        let words = (word_count(topic) + word_count(audience)).to_string();
+        return fmt(
+            tl!("This sends the topic and who the lesson is for to {provider}: {n} words in all. Nothing from your document is sent."),
+            &[("n", words.as_str()), ("provider", planned.provider.label())],
+        );
+    }
     let words = (word_count(&request.text) + theirs).to_string();
     let values = [("n", words.as_str()), ("provider", planned.provider.label())];
     if matches!(request.task, Task::Retone { .. }) {

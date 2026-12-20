@@ -123,6 +123,20 @@ fn main() {
     if wanted("grow") {
         grow(&out_dir, &key);
     }
+    if wanted("pack") {
+        let request = Request::new(
+            Task::LessonPack { topic: "How rivers shape the land: erosion, transport and deposition".into(), audience: "Year 8 geography".into() },
+            "",
+        );
+        let probe = Probe::new(Options::default());
+        let result = run(&probe, Provider::Claude, Some(&key), &request);
+        report(&out_dir, "pack", "none", &request, &probe, &result);
+        if let Ok(Outcome::Pack(pack)) = &result {
+            std::fs::write(out_dir.join("pack-slides.md"), pack.slides_markdown()).unwrap();
+            std::fs::write(out_dir.join("pack-worksheet.md"), pack.worksheet_markdown()).unwrap();
+            std::fs::write(out_dir.join("pack-markbook.csv"), pack.markbook_csv()).unwrap();
+        }
+    }
     if wanted("retone") {
         retone(&out_dir, &key);
     }
@@ -235,6 +249,10 @@ fn outcome_json(outcome: &Outcome) -> Value {
         Outcome::Text(t) => json!({"text": t}),
         Outcome::Fixes(f) => json!({"fixes": f.iter().map(|f| json!({"title": f.title, "note": f.note, "quote": f.quote})).collect::<Vec<_>>()}),
         Outcome::Question(q) => json!({"question": q}),
+        Outcome::Pack(p) => {
+            json!({"title": p.title, "objectives": p.objectives, "slides": p.slides.iter().map(|s| json!({"title": s.title, "points": s.points})).collect::<Vec<_>>(),
+            "questions": p.questions, "criteria": p.criteria})
+        }
         Outcome::Connected => json!("connected"),
     }
 }

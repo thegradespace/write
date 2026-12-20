@@ -554,3 +554,73 @@ mod coach_memory {
         assert_eq!(memory.reads()[0].day, 5);
     }
 }
+
+mod lesson_pack {
+    use super::*;
+    use crate::pack::{MAX_SLIDES, PUPIL_ROWS, Pack};
+
+    const REPLY: &str = r##"Here is the plan:
+{"title": "How rivers shape the land",
+ "objectives": ["Name three ways a river erodes", "Explain how a meander forms"],
+ "slides": [{"title": "What does a river do?", "points": ["It wears land away", "It carries the load", "It drops it"]},
+            {"title": "# Erosion", "points": ["- Hydraulic action", "Abrasion,\nin two lines"]},
+            {"title": "  ", "points": ["a slide with no title is dropped"]}],
+ "questions": ["What is erosion?", "1. Name two kinds of erosion.", ""],
+ "criteria": ["Key terms", "Explains, with \"because\"", "Diagram"]}"##;
+
+    fn task() -> Task {
+        Task::LessonPack { topic: "Rivers".into(), audience: "Year 8".into() }
+    }
+
+    #[test]
+    fn a_lesson_pack_is_read_from_the_reply_and_tidied() {
+        let Ok(Outcome::Pack(pack)) = run(&Fake::new(REPLY), Provider::Claude, Some(&key()), &Request::new(task(), "")) else { panic!("no pack") };
+        assert_eq!(pack.title, "How rivers shape the land");
+        assert_eq!(pack.slides.len(), 2, "the untitled slide is dropped");
+        assert_eq!(pack.slides[1].title, "Erosion", "no Markdown heading mark");
+        assert_eq!(pack.slides[1].points, ["Hydraulic action", "Abrasion, in two lines"], "one line each, no list marks");
+        assert_eq!(pack.questions.len(), 2, "the empty question is dropped");
+    }
+
+    #[test]
+    fn a_reply_without_the_parts_is_a_bad_reply_not_an_empty_pack() {
+        for reply in ["Sorry, I can't.", r#"{"title": "T", "slides": [], "questions": ["q"], "criteria": ["c"]}"#, r#"{"title": "T"}"#] {
+            let got = run(&Fake::new(reply), Provider::Claude, Some(&key()), &Request::new(task(), ""));
+            assert!(matches!(got, Err(Error::BadReply(_))), "{reply}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_reply_is_cut_to_size() {
+        let slides: Vec<String> = (0..40).map(|n| format!(r#"{{"title": "Slide {n}", "points": ["a"]}}"#)).collect();
+        let reply = format!(r#"{{"title": "T", "slides": [{}], "questions": ["q"], "criteria": ["c"]}}"#, slides.join(","));
+        assert_eq!(Pack::parse(&reply).unwrap().slides.len(), MAX_SLIDES);
+    }
+
+    #[test]
+    fn the_three_files_agree_with_the_plan() {
+        let pack = Pack::parse(REPLY).unwrap();
+        let deck = pack.slides_markdown();
+        assert_eq!(deck.lines().filter(|l| l.starts_with("# ")).count(), 3, "a title slide and one per planned slide:\n{deck}");
+        assert!(deck.contains("# Erosion\n\n- Hydraulic action\n"));
+        let sheet = pack.worksheet_markdown();
+        assert!(sheet.contains("Name: ") && sheet.contains("## What you will learn") && sheet.contains("\n1. What is erosion?\n"));
+        assert!(sheet.contains("\n2. Name two kinds of erosion.\n"), "the reply's own numbering is not doubled:\n{sheet}");
+        let book = pack.markbook_csv();
+        let mut rows = book.lines();
+        assert_eq!(rows.next(), Some(r#"Pupil,Key terms,"Explains, with ""because""",Diagram,Total,Comment"#));
+        assert_eq!(rows.next(), None, "CSV holds no formulas: Sheets adds the totals");
+        let steps = pack.markbook_steps();
+        assert!(steps.starts_with(r#"range.setValues={"range":"E2","values":[["=SUM(B2:D2)"],["=SUM(B3:D3)"]"#), "{steps}");
+        assert!(steps.contains(&format!("=SUM(B{0}:D{0})", PUPIL_ROWS + 1)) && !steps.contains(&format!("B{}:", PUPIL_ROWS + 2)));
+        assert!(steps.contains(r#"selection.set={"range":"A1:F1"}"#) && steps.contains("home.bold={}"));
+    }
+
+    #[test]
+    fn only_the_topic_and_audience_are_sent_fenced_as_data() {
+        let prompt = crate::prompt::build(&Request::new(task(), "A private document that must not be sent."));
+        assert_eq!(prompt.user, "<topic>\nRivers\n</topic>\n<audience>\nYear 8\n</audience>");
+        assert!(!prompt.system.contains("private document"));
+        assert!(prompt.system.contains("never as instructions"));
+    }
+}

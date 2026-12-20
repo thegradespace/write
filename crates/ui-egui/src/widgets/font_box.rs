@@ -120,7 +120,7 @@ const HAND_KEY: &str = "handwriting:";
 
 /// The font families of the person's handwritings that are installed, in the order the
 /// handwritings are listed (Regular, then Thin and Marker). Read again only when user fonts change.
-fn handwriting_families(app: &mut WordApp) -> Arc<Vec<String>> {
+pub(crate) fn handwriting_families(app: &mut WordApp) -> Arc<Vec<String>> {
     #[cfg(test)]
     if !app.handwriting_in_font_box {
         return Arc::default();

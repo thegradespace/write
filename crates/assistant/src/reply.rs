@@ -43,6 +43,7 @@ pub fn parse(request: &Request, reply: &str) -> Result<Outcome, Error> {
         Task::Feedback(_) => Ok(Outcome::Fixes(fixes(&request.text, reply)?)),
         Task::Retone { fixes: before, .. } => Ok(Outcome::Fixes(retoned(before, reply)?)),
         Task::Grow { .. } => non_empty(reply).map(|t| Outcome::Question(first_line(t))),
+        Task::LessonPack { .. } => crate::pack::Pack::parse(reply).map(Outcome::Pack).ok_or_else(|| Error::BadReply("not a lesson pack".to_owned())),
         Task::Ping => non_empty(reply).map(|_| Outcome::Connected),
     }
 }

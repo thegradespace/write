@@ -15,6 +15,7 @@ pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod live;
 pub mod memory;
+pub mod pack;
 pub mod prompt;
 pub mod reply;
 
@@ -98,6 +99,9 @@ pub enum Task {
     Retone { tone: Tone, fixes: Vec<Fix> },
     /// Coach: the next question, given the questions already asked and the writer's answers.
     Grow { answers: Vec<(String, String)> },
+    /// A lesson planned as a slide deck, a worksheet and a mark book that agree with each other.
+    /// Nothing from the document is sent: only the topic and who the lesson is for.
+    LessonPack { topic: String, audience: String },
     /// A tiny request that proves the key works.
     Ping,
 }
@@ -188,6 +192,8 @@ pub enum Outcome {
     Fixes(Vec<Fix>),
     /// Coach Grow: one question for the writer.
     Question(String),
+    /// Lesson pack: the plan for the three files.
+    Pack(pack::Pack),
     /// Ping: the service answered.
     Connected,
 }

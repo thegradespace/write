@@ -9664,6 +9664,7 @@ dependencies = [
  "web-time",
  "wordcraft-assistant",
  "wordcraft-control-key",
+ "wordcraft-convert",
  "wordcraft-doc",
  "wordcraft-engine",
  "wordcraft-fonts",
