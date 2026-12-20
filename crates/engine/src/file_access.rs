@@ -667,6 +667,8 @@ mod tests {
                 || path.strip_prefix(&src).is_ok_and(|rel| rel.components().any(|c| c.as_os_str() == "tests"))
                 || path.starts_with(src.join("io"))
                 || path == src.join("recovery/desktop.rs")
+                // Locks, handles and owner files beside open documents: its own files, not documents read or written.
+                || path == src.join("file_guard.rs")
             {
                 continue;
             }
