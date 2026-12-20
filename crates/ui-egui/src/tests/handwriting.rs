@@ -180,6 +180,28 @@ mod ipad {
         assert!(port_closed(addr), "nothing listens once the setup window is gone");
     }
 
+    /// Closing Write while an iPad may be writing holds once and says why, and closing again goes
+    /// on. Once Write on iPad stops, a close goes straight through.
+    #[test]
+    fn closing_write_while_the_ipad_is_paired_asks_first() {
+        let mut a = super::app();
+        a.run("ui.dialog", json!({"name": "handwritingSetup"})).unwrap();
+        let mut h = super::harness(a);
+        h.run_steps(4);
+        assert!(h.state_mut().close_requested(), "nothing is paired: the close goes on");
+        h.get_by_role_and_label(Role::Button, "Write on iPad").click();
+        h.run_steps(3);
+        assert!(!h.state_mut().close_requested(), "the first close holds while the iPad may be writing");
+        let said = h.state().status.as_ref().map(|s| s.text.clone()).unwrap_or_default();
+        assert!(said.contains("Write on iPad is still open"), "{said}");
+        assert!(h.state_mut().close_requested(), "a second close goes on");
+
+        h.state_mut().ipad_close_held = None;
+        h.get_by_role_and_label(Role::Button, "Stop").click();
+        h.run_steps(2);
+        assert!(h.state_mut().close_requested(), "stopped: the close goes on at once");
+    }
+
     /// Characters posted through the server, then the setup's own save: a handwriting with fonts
     /// in all four weights.
     #[test]

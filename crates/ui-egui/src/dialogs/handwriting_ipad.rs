@@ -101,6 +101,18 @@ pub(crate) fn sample_of(strokes: Vec<Vec<PenPoint>>) -> Sample {
     Sample { strokes: strokes.into_iter().map(|s| Stroke { points: s.into_iter().map(|p| Point { x: p.x, y: p.y }).collect() }).collect() }
 }
 
+/// Where the context keeps the panel's open pairing, for [`pairing_open`].
+fn open_id() -> egui::Id {
+    egui::Id::unique("write-on-ipad-pairing")
+}
+
+/// Whether the handwriting setup's Write on iPad is listening in this app: an iPad may be in the
+/// middle of writing, so a close asks first. The panel keeps the pairing; closing the setup, Stop
+/// or the idle limit ends it, and this turns false then.
+pub(crate) fn pairing_open(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<std::sync::Weak<Pairing>>(open_id())).and_then(|w| w.upgrade()).is_some_and(|p| !p.is_closed())
+}
+
 impl IpadPanel {
     pub(crate) fn is_open(&self) -> bool {
         self.pairing.is_some()
@@ -129,7 +141,11 @@ impl IpadPanel {
             Ok(pairing) => {
                 self.qr = pairing.qr();
                 self.url = pairing.url().to_string();
-                self.pairing = Some(Arc::new(pairing));
+                log::info!("Write on iPad: pairing started on {}", pairing.address().ip());
+                let pairing = Arc::new(pairing);
+                let weak = Arc::downgrade(&pairing);
+                ctx.data_mut(|d| d.insert_temp(open_id(), weak));
+                self.pairing = Some(pairing);
                 self.since = Some(std::time::Instant::now());
             }
             Err(StartError::NoNetwork) => {
@@ -166,7 +182,12 @@ impl IpadPanel {
         let mut ended = None;
         for event in pairing.events() {
             match event {
-                Event::Connected => self.connected = true,
+                Event::Connected => {
+                    if !self.connected {
+                        log::info!("Write on iPad: the iPad connected");
+                    }
+                    self.connected = true;
+                }
                 Event::Character { ch, strokes } => {
                     self.received += 1;
                     arrived.push((ch, sample_of(strokes)));
@@ -175,6 +196,7 @@ impl IpadPanel {
             }
         }
         if let Some(end) = ended {
+            log::info!("Write on iPad: pairing ended ({end:?}) after {} characters", self.received);
             self.stop();
             self.note = Some(match end {
                 End::Idle => tl!("Write on iPad stopped after 15 minutes without use.").to_string(),

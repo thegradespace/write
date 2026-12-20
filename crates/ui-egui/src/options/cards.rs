@@ -265,8 +265,9 @@ impl Look {
             hover: rgba_color(c.state.hover),
             focus: rgba_color(c.line.focus),
             focus_width: t.stroke.focus,
-            item_height: body.line_height + 2.0 * t.space.pad.segment,
-            icon: t.size.icon.sm,
+            // The File page's rail rows: the line with the segment pad, and its standard icons.
+            item_height: (body.line_height + 2.0 * t.space.pad.segment).max(t.size.icon.md + t.space.pad.segment),
+            icon: t.size.icon.md,
             item_side: t.space.pad.regular,
             item_gap: t.space.gap.section,
             item_radius: t.shape.radius.control,

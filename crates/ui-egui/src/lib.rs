@@ -514,6 +514,10 @@ pub struct WordApp {
     /// Escape may leave full screen. Read before anything handles the frame's keys.
     escape_free: bool,
     pub quit_requested: bool,
+    /// When a close was held because Write on iPad was open ([`WordApp::close_past_ipad`]), in
+    /// monotonic milliseconds: a second close soon after goes on.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code, reason = "Write on iPad is native only"))]
+    pub(crate) ipad_close_held: Option<f64>,
     /// A quit ([`WordApp::quit`]) went ahead with nothing unsaved. The root close that ends it checks once more,
     /// because a focused field's typed text commits to its document only on that close (#8790).
     pub(crate) quit_recheck: bool,

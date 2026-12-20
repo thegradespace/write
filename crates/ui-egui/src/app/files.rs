@@ -23,6 +23,10 @@ pub(crate) struct Closing {
     pub prompt: Option<DialogId>,
 }
 
+/// How soon a second close goes on after one held for Write on iPad.
+#[cfg(not(target_arch = "wasm32"))]
+const IPAD_CLOSE_AGAIN_MS: f64 = 10_000.0;
+
 impl WordApp {
     /// Answer the Save Changes prompt of the running close operation: Save (through Save As for a
     /// new document) and carry on, carry on without saving, or cancel. A cancelled Save As cancels.
@@ -295,12 +299,18 @@ impl WordApp {
         // Nothing is open, so nothing to ask about (also under a windowless root, whose last document window going is
         // what asks).
         if self.session.documents().is_empty() {
+            log::info!("the window closes: no document is open");
             return CloseDecision::Close;
         }
         // A windowless root has no window of its own: its close is a quit (the OS quit, or the last document window
         // going), never one window's close.
         if self.ctx.as_ref().is_some_and(craft::ui::runtime::windows::windowless_root) {
-            return if self.close_requested() { CloseDecision::Close } else { CloseDecision::Hold };
+            return if self.close_requested() {
+                log::info!("the app closes: its last window was closed or it was asked to quit");
+                CloseDecision::Close
+            } else {
+                CloseDecision::Hold
+            };
         }
         if self.closes_a_window() {
             // The root window's close button closes that window alone (File › Close in it, which asks
@@ -314,6 +324,7 @@ impl WordApp {
             self.close_window(key);
             CloseDecision::Hold
         } else if self.close_requested() {
+            log::info!("the app closes: {}", if self.quit_requested { "Quit was chosen" } else { "its window was closed" });
             CloseDecision::Close
         } else {
             CloseDecision::Hold
@@ -518,6 +529,25 @@ impl WordApp {
         saved
     }
 
+    /// Write on iPad is open in the handwriting setup, so an iPad may be writing: the first close
+    /// says so and holds, and another within [`IPAD_CLOSE_AGAIN_MS`] goes on. Logged either way,
+    /// so a quit during a pairing can be told apart from a crash afterwards.
+    fn close_past_ipad(&mut self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.ctx.as_ref().is_some_and(crate::dialogs::handwriting_ipad::pairing_open) {
+            let now = craft::platform::clock::monotonic_ms();
+            if self.ipad_close_held.is_some_and(|held| now - held < IPAD_CLOSE_AGAIN_MS) {
+                log::info!("closing while Write on iPad is open: asked a second time");
+                return true;
+            }
+            self.ipad_close_held = Some(now);
+            log::info!("close held: Write on iPad is open");
+            self.status_long(tl!("Write on iPad is still open. Press Stop first, or close again to quit."));
+            return false;
+        }
+        true
+    }
+
     /// The window's close button (or the system) asked to quit. Returns true to let the window
     /// close; with unsaved changes it asks first and returns false.
     pub fn close_requested(&mut self) -> bool {
@@ -532,6 +562,9 @@ impl WordApp {
                 return true;
             }
             self.quit_requested = false;
+        }
+        if !self.close_past_ipad() {
+            return false;
         }
         // Nothing to save, also with no document open in this window (#1129) and none elsewhere.
         if !self.has_unsaved_documents() {

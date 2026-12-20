@@ -56,8 +56,16 @@ fn brand(fonts: UiFonts<'static>) -> UiFonts<'static> {
     use craft::ui::fonts::FontRef;
     let data = |bytes: &'static [u8]| egui::FontData::from_static(bytes);
     fonts
-        .app_face("Figtree Regular", data(include_bytes!("../../../../assets/fonts/brand/Figtree-Regular.ttf")), &[FontRef::proportional(), FontRef::signature()])
-        .app_face("Figtree SemiBold", data(include_bytes!("../../../../assets/fonts/brand/Figtree-SemiBold.ttf")), &[FontRef::named(craft::ui::fonts::SEMIBOLD)])
+        .app_face(
+            "Figtree Regular",
+            data(include_bytes!("../../../../assets/fonts/brand/Figtree-Regular.ttf")),
+            &[FontRef::proportional(), FontRef::signature()],
+        )
+        .app_face(
+            "Figtree SemiBold",
+            data(include_bytes!("../../../../assets/fonts/brand/Figtree-SemiBold.ttf")),
+            &[FontRef::named(craft::ui::fonts::SEMIBOLD)],
+        )
         .app_face("Jost SemiBold", data(include_bytes!("../../../../assets/fonts/brand/Jost-SemiBold.ttf")), &[FontRef::named(HEADING)])
         .app_scripts(&["Latn"])
         .family(Family::named(craft::ui::fonts::SEMIBOLD).weight(600))
