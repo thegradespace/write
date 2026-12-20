@@ -67,6 +67,10 @@ impl WordForm for PhoneticForm {
         Label::from(tl!("Phonetic Guide"))
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Show how to read the characters above them.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         Field::new(Label::from(tl!("Base text:"))).show(ui, |ui, _| {
             Text::new(Label::from(self.base.clone())).show(ui);

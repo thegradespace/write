@@ -128,6 +128,10 @@ impl WordForm for TocForm {
         Label::from(tl!("Table of Contents").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("List the document's headings with their page numbers.")))
+    }
+
     fn commands(&self) -> Vec<(String, Value)> {
         vec![("references.toc".to_string(), self.params())]
     }
@@ -247,6 +251,10 @@ impl WordForm for TocOptionsForm {
         Label::from(tl!("Table of Contents Options").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Choose which styles the table of contents lists.")))
+    }
+
     fn commands(&self) -> Vec<(String, Value)> {
         Vec::new()
     }
@@ -304,6 +312,10 @@ impl WordForm for TocStylesForm {
 
     fn title(&self) -> Label {
         Label::from(tl!("Table of Contents Styles").to_string())
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Change how each level of the table of contents looks.")))
     }
 
     fn commands(&self) -> Vec<(String, Value)> {
@@ -414,6 +426,10 @@ impl WordForm for FiguresForm {
 
     fn title(&self) -> Label {
         Label::from(tl!("Table of Figures").to_string())
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("List the document's figures or tables with their page numbers.")))
     }
 
     fn commands(&self) -> Vec<(String, Value)> {

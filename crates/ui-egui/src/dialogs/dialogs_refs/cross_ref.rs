@@ -116,6 +116,10 @@ impl WordForm for CrossRefForm {
         Label::from(tl!("Cross-reference").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Refer to a heading, figure or note elsewhere in the document.")))
+    }
+
     fn ok_label(&self) -> Option<Label> {
         Some(Label::from(tl!("Insert").to_string()))
     }

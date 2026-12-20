@@ -237,6 +237,10 @@ impl WordForm for CustomPropertiesForm {
         Label::from(tl!("Custom Properties").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Add your own details to the document, such as a client or project.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, cx: &mut FormCx<'_, '_>, asks: &mut Vec<Asks>) -> bool {
         let _ = (cx, asks);
         let rows: Vec<String> = self.props.iter().map(|p| format!("{} = {}", p.name, p.value)).collect();
@@ -478,6 +482,10 @@ impl WordForm for TableProperties {
 
     fn title(&self) -> Label {
         Label::from(tl!("Table Properties").to_string())
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Set the size, alignment and spacing of the table.")))
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut FormCx<'_, '_>, asks: &mut Vec<Asks>) -> bool {

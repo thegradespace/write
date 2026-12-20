@@ -66,6 +66,7 @@ fn open_rename(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) -> Di
             .ok_label(Label::from(tl!("Rename")))
             .values(Bind::bound(fields))
             .alt_resets(false)
+            .shaped(super::look::shape)
     });
     open_hosted(app, parent, dialog, settle_rename)
 }
@@ -88,7 +89,10 @@ fn open_insert_table(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>)
             Param::new("cols", tl!("Number of columns").to_string(), ParamKind::int(Some(1), Some(63), 5)),
             Param::new("rows", tl!("Number of rows").to_string(), ParamKind::int(Some(1), Some(1000), 2)),
         ];
-        ParamDialog::command("insertTable", tl!("Insert Table").to_string(), params).values(Bind::bound(fields)).alt_resets(false)
+        ParamDialog::command("insertTable", tl!("Insert Table").to_string(), params)
+            .values(Bind::bound(fields))
+            .alt_resets(false)
+            .shaped(super::look::shape)
     });
     open_hosted(app, parent, dialog, settle_insert_table)
 }
@@ -114,7 +118,10 @@ fn open_watermark(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) ->
             // The old dialog shows the two layouts side by side under the text, with no caption.
             Param::new("layout", tl!("Layout").to_string(), ParamKind::radio(layout, Some("diagonal".into()))).options_in_row(),
         ];
-        ParamDialog::command("watermark", tl!("Custom Watermark").to_string(), params).values(Bind::bound(fields)).alt_resets(false)
+        ParamDialog::command("watermark", tl!("Custom Watermark").to_string(), params)
+            .values(Bind::bound(fields))
+            .alt_resets(false)
+            .shaped(super::look::shape)
     });
     open_hosted(app, parent, dialog, settle_watermark)
 }
@@ -145,7 +152,11 @@ fn open_field_code(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>, c
                 .hint(tl!("PAGE · NUMPAGES · DATE \\@ \"MMMM d, yyyy\" · AUTHOR · TITLE · SEQ Figure").to_string()),
         ];
         let title = if edit { tl!("Edit Field Code") } else { tl!("Field Code") };
-        ParamDialog::command(key, title.to_string(), params).ok_enabled(ready).values(Bind::bound(fields)).alt_resets(false)
+        ParamDialog::command(key, title.to_string(), params)
+            .ok_enabled(ready)
+            .values(Bind::bound(fields))
+            .alt_resets(false)
+            .shaped(super::look::shape)
     });
     open_hosted(app, parent, dialog, if edit { settle_edit_field_code } else { settle_field_code })
 }
@@ -197,7 +208,10 @@ fn open_cell_margins(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>)
             .iter()
             .map(|(key, label)| Param::number(*key, tl!(label).to_string(), 0.0, units.shown.step(), 2).bounds(Some(0.0), Some(144.0)).length(units))
             .collect();
-        ParamDialog::command("tableCellMargins", tl!("Cell Margins").to_string(), params).values(Bind::bound(fields)).alt_resets(false)
+        ParamDialog::command("tableCellMargins", tl!("Cell Margins").to_string(), params)
+            .values(Bind::bound(fields))
+            .alt_resets(false)
+            .shaped(super::look::shape)
     });
     Some(open_hosted(app, parent, dialog, settle_cell_margins))
 }

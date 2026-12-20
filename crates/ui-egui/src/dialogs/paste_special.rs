@@ -63,6 +63,10 @@ impl WordForm for PasteSpecialForm {
         Label::from(tl!("Paste Special"))
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Choose the form the copied content takes when pasted.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         if self.formats.is_empty() {
             Notice::new(craft::theme::variant::Tone::Neutral, Label::from(self.nothing_text())).show(ui);

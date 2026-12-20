@@ -7,7 +7,8 @@
 //! answer is inferred from side effects.
 
 use craft::color_ui::ui::{ColorPickerDialog, ColorPickerTab};
-use craft::ui::contract::{Bind, FieldLayout, ShowContainer as _};
+use craft::ui::buttons::Button;
+use craft::ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ChildDialog, DialogId, DialogResult, DialogStack, HeldAnswer, HeldOk, StackDialog, dialog_id};
 use craft::ui::form::Field;
 use craft::ui::patterns::form_dialogs::{AboutTab, FormButtons, FormCx, FormDialog, HostedAbout};
@@ -233,6 +234,19 @@ pub(crate) trait WordForm: Clone + Default + PartialEq + Serialize + Deserialize
     fn modeless(&self) -> bool {
         false
     }
+    /// The muted line under the title saying what the dialog is for, drawn as the body's first line.
+    fn purpose(&self) -> Option<Label> {
+        None
+    }
+    /// Secondary actions at the start of the footer (Add, Delete), each with whether it is enabled. A press reaches
+    /// [`footer_action`](Self::footer_action) in the same pass.
+    fn footer_actions(&self) -> Vec<(Label, bool)> {
+        Vec::new()
+    }
+    /// The footer action at `at` was pressed.
+    fn footer_action(&mut self, at: usize) {
+        let _ = at;
+    }
     /// One pass of the body; returns whether the value can be accepted, which is OK's one enabled rule.
     fn body(&mut self, ui: &mut Ui, cx: &mut FormCx<'_, '_>, asks: &mut Vec<Asks>) -> bool;
     /// Checks the filed form against the app before OK's commands run; an `Err` is the refusal the dialog shows and
@@ -364,8 +378,24 @@ impl<F: WordForm> StackDialog for FormHost<F> {
         let buttons = self.form.extra_buttons();
         let collection = self.form.collection_body();
         let waiting = self.held.is_waiting();
+        let purpose = self.form.purpose();
+        let actions = self.form.footer_actions();
+        let pressed = std::rc::Rc::new(std::cell::Cell::new(None::<usize>));
         let FormHost { form, held, parent, accepts, pending, asks, .. } = self;
-        let mut dialog = FormDialog::new(title, Bind::bound(&mut *form)).held(held).buttons(buttons_kind).collection_body(collection);
+        let footer_pressed = std::rc::Rc::clone(&pressed);
+        let mut dialog = FormDialog::new(title, Bind::bound(&mut *form))
+            .held(held)
+            .buttons(buttons_kind)
+            .collection_body(collection)
+            .shaped(super::look::shape)
+            .footer_extra(move |ui| {
+                super::look::note_footer(ui);
+                for (at, (label, enabled)) in actions.iter().enumerate() {
+                    if Button::new(label.clone()).enabled(*enabled).id_salt(("gs-footer-action", at)).show(ui).clicked() {
+                        footer_pressed.set(Some(at));
+                    }
+                }
+            });
         if let Some(label) = ok_label {
             dialog = dialog.ok_label(label);
         }
@@ -377,10 +407,17 @@ impl<F: WordForm> StackDialog for FormHost<F> {
         }
         let mut can_accept = false;
         let out = dialog.show(ui, |ui, cx, values| {
+            super::look::footer_band(ui);
+            if let Some(purpose) = &purpose {
+                super::look::purpose(ui, purpose.clone());
+            }
             can_accept = values.body(ui, cx, asks);
             can_accept && !waiting
         });
         *accepts = can_accept;
+        if let Some(at) = pressed.take() {
+            form.footer_action(at);
+        }
         let extra = out.picked.and_then(|picked| picked.checked_sub(2)).map(|at| Pending { at, commands: form.extra(at) });
         match (out.accepted, out.closed, extra) {
             (Some(accepted), _, extra) => {

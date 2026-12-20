@@ -90,6 +90,10 @@ impl WordForm for FormulaForm {
         tl!("Formula").to_string().into()
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Calculate a value in this cell from the cells around it.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         Field::new(tl!("Formula:").to_string()).id_salt("formula").show(ui, |ui, _| {
             TextField::new(tl!("Formula:").to_string(), Bind::bound(&mut self.formula)).show(ui);
@@ -158,6 +162,10 @@ impl WordForm for SortForm {
 
     fn title(&self) -> Label {
         tl!("Sort").to_string().into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Put the rows in order by one or more columns.")))
     }
 
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
@@ -306,6 +314,10 @@ impl WordForm for SplitCellsForm {
         tl!("Split Cells").to_string().into()
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Divide the selected cells into more rows or columns.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         // Several cells split one by one keep their rows.
         let rows_on = self.cells <= 1 || self.merge_first;
@@ -416,6 +428,10 @@ impl WordForm for TextToTableForm {
         tl!("Convert Text to Table").to_string().into()
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Turn the selected text into a table.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         let lengths = self.lengths.unwrap_or_else(points);
         let before = (self.separator.clone(), self.other_char.clone(), self.columns);
@@ -512,6 +528,10 @@ impl WordForm for TableToTextForm {
 
     fn title(&self) -> Label {
         tl!("Convert to Text").to_string().into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Turn the table into plain text.")))
     }
 
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {

@@ -558,7 +558,14 @@ impl StackDialog for RecipientListDialog {
 
     fn show(&mut self, ui: &mut egui::Ui, _stack: &DialogStack) -> Option<DialogResult<()>> {
         let RecipientListDialog { draft, editing, pick, held } = self;
-        let out = FormDialog::new(tl!("Recipient List"), Bind::bound(draft)).held(held).show(ui, |ui, _cx, d| recipient_body(ui, d, editing, pick));
+        let out = FormDialog::new(tl!("Recipient List"), Bind::bound(draft))
+            .held(held)
+            .shaped(super::look::shape)
+            .footer_extra(|ui| super::look::note_footer(ui))
+            .show(ui, |ui, _cx, d| {
+                super::look::footer_band(ui);
+                recipient_body(ui, d, editing, pick)
+            });
         if out.accepted.is_some() { Some(DialogResult::Ok(())) } else { out.closed.map(|_| DialogResult::Cancel) }
     }
 

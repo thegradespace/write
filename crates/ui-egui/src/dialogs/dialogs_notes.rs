@@ -120,6 +120,10 @@ impl WordForm for NoteForm {
         Label::from(tl!("Footnote and Endnote").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Choose where notes go and how they are numbered.")))
+    }
+
     fn ok_label(&self) -> Option<Label> {
         Some(Label::from(if self.endnote { tl!("Insert Endnote").to_string() } else { tl!("Insert Footnote").to_string() }))
     }

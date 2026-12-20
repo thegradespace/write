@@ -129,6 +129,10 @@ impl WordForm for CaptionForm {
         Label::from(tl!("Caption").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Label a figure, table or equation with a number.")))
+    }
+
     fn commands(&self) -> Vec<(String, Value)> {
         vec![("references.caption".to_string(), self.params())]
     }
@@ -282,6 +286,10 @@ impl WordForm for NewLabelForm {
         Label::from(tl!("New Label").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Add a label of your own, such as Chart or Plate.")))
+    }
+
     fn commands(&self) -> Vec<(String, Value)> {
         Vec::new()
     }
@@ -320,6 +328,10 @@ impl WordForm for NumberingForm {
 
     fn title(&self) -> Label {
         Label::from(tl!("Caption Numbering").to_string())
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Choose how captions are numbered.")))
     }
 
     fn commands(&self) -> Vec<(String, Value)> {

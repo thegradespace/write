@@ -107,6 +107,10 @@ impl WordForm for TemplatesForm {
         label(tl!("Templates and Add-ins"))
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Choose the template this document is based on.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _: &mut FormCx<'_, '_>, _: &mut Vec<Asks>) -> bool {
         let reason = browse_reason(ui);
         let picked = Field::new(label(tl!("Document template:")))
@@ -355,7 +359,11 @@ impl StackDialog for OrganizerDialog {
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         let close = [FooterButton::new(label(tl!("Close")), DialogRole::Cancel)];
-        let shown = Dialog::new(label(tl!("Organizer"))).buttons(close).show(ui, |ui, _| self.body(ui));
+        let shown =
+            super::look::shape(Dialog::new(label(tl!("Organizer")))).buttons(close).footer(|ui, _| super::look::note_footer(ui)).show(ui, |ui, _| {
+                super::look::footer_band(ui);
+                self.body(ui)
+            });
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 

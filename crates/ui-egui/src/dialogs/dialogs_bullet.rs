@@ -195,6 +195,10 @@ impl WordForm for DefineBulletForm {
         Label::from(tl!("Define New Bullet"))
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Pick the character or picture each bullet shows.")))
+    }
+
     /// OK needs exactly one character.
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, asks: &mut Vec<Asks>) -> bool {
         Text::new(Label::from(tl!("Bullet character"))).show(ui);

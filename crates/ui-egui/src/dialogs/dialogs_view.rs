@@ -127,13 +127,15 @@ impl StackDialog for WordCountDialog {
         let stats = self.stats.clone().unwrap_or(Value::Null);
         let include = &mut self.include_text_boxes;
         let pending_toggle = &mut self.toggled;
-        let shown = Dialog::new(tl!("Word Count").to_string())
+        let shown = super::look::shape(Dialog::new(tl!("Word Count").to_string()))
+            .footer(|ui, _| super::look::note_footer(ui))
             // The old dialog's pair: Close as the default button, and Cancel; both only close it.
             .buttons([
                 FooterButton::new(tl!("Close").to_string(), DialogRole::Accept),
                 FooterButton::new(tl!("Cancel").to_string(), DialogRole::Cancel),
             ])
             .show(ui, |ui, _| {
+                super::look::footer_band(ui);
                 // A plain two-column table, the label and its count, both at the start, as the old dialog showed them:
                 // its rows a control's height apart and the counts well clear of the labels.
                 Grid::new(&COUNT_COLUMNS).gap(Gap::Section).show(ui, |ui, _| {
@@ -196,15 +198,19 @@ impl StackDialog for ZoomDialog {
 
     fn show(&mut self, ui: &mut Ui, _stack: &DialogStack) -> Option<DialogResult<Value>> {
         let fit = &mut self.fit;
-        let out = FormDialog::new(tl!("Zoom").to_string(), Bind::bound(&mut self.percent)).show(ui, |ui, cx, percent| {
-            zoom_body(ui, percent);
-            // A fit button closes the dialog as OK does, answering with its mode.
-            if let Some(name) = fit_buttons(ui) {
-                *fit = Some(name);
-                cx.accept();
-            }
-            true
-        });
+        let out = FormDialog::new(tl!("Zoom").to_string(), Bind::bound(&mut self.percent))
+            .shaped(super::look::shape)
+            .footer_extra(|ui| super::look::note_footer(ui))
+            .show(ui, |ui, cx, percent| {
+                super::look::footer_band(ui);
+                zoom_body(ui, percent);
+                // A fit button closes the dialog as OK does, answering with its mode.
+                if let Some(name) = fit_buttons(ui) {
+                    *fit = Some(name);
+                    cx.accept();
+                }
+                true
+            });
         if out.closed.is_some()
             && let Some(name) = self.fit.take()
         {

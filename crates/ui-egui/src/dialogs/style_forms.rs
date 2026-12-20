@@ -212,10 +212,15 @@ impl StackDialog for ModifyStyleDialog {
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         let ModifyStyleDialog { form, held, catalog, settings, requests, .. } = self;
-        let shown = FormDialog::new(label(tl!("Modify Style")), Bind::bound(form)).held(held).show(ui, |ui, _, form| {
-            body(ui, form, catalog, settings, requests);
-            true
-        });
+        let shown = FormDialog::new(label(tl!("Modify Style")), Bind::bound(form))
+            .held(held)
+            .shaped(super::look::shape)
+            .footer_extra(|ui| super::look::note_footer(ui))
+            .show(ui, |ui, _, form| {
+                super::look::footer_band(ui);
+                body(ui, form, catalog, settings, requests);
+                true
+            });
         shown.closed.map(|_| if shown.accepted.is_some() { DialogResult::Ok(()) } else { DialogResult::Cancel })
     }
 
@@ -319,6 +324,7 @@ fn open_new_with(app: &mut WordApp, based_on: &str, parent: Option<DialogId>) ->
         ];
         ParamDialog::new(NEW_KEY, label(tl!("Create New Style")), params)
             .footer_note(label(tl!("The new style takes the formatting of the current paragraph.")))
+            .shaped(super::look::shape)
     })
     .held_ok();
     Some(open_with(app, parent, dialog, DialogHooks { prepare: None, settle: new_settle }))

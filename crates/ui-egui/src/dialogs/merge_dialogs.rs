@@ -103,6 +103,10 @@ impl WordForm for InsertMergeFieldForm {
     fn title(&self) -> Label {
         tl!("Insert Merge Field").into()
     }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Insert a field that each recipient's details fill in.")))
+    }
     fn ok_label(&self) -> Option<Label> {
         Some(tl!("Insert").into())
     }
@@ -159,8 +163,11 @@ impl WordForm for SelectTableForm {
     fn title(&self) -> Label {
         tl!("Select Table").into()
     }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Pick the sheet or table that holds the recipients.")))
+    }
     fn body(&mut self, ui: &mut egui::Ui, _cx: &mut FormCx<'_, '_>, asks: &mut Vec<Asks>) -> bool {
-        Text::new(tl!("Choose the sheet that holds the recipients.")).show(ui);
         let current = self.sheets.get(self.selected).cloned().unwrap_or_default();
         let (picked, activated) = pick_name(ui, tl!("Sheets"), &self.sheets, &current);
         if let Some(name) = picked
@@ -204,6 +211,10 @@ impl WordForm for FindRecipientForm {
     }
     fn title(&self) -> Label {
         tl!("Find Recipient").into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Find a recipient by any of their details.")))
     }
     fn ok_label(&self) -> Option<Label> {
         Some(tl!("Find").into())
@@ -255,6 +266,10 @@ impl WordForm for MergeRecordsForm {
     }
     fn title(&self) -> Label {
         tl!(if self.print { "Merge to Printer" } else { "Merge to New Document" }).into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Choose which recipients to merge.")))
     }
     fn ok_label(&self) -> Option<Label> {
         self.print.then(|| tl!("Print").into())
@@ -346,6 +361,10 @@ impl WordForm for MergeRuleForm {
     fn title(&self) -> Label {
         tl!(if self.rule == "SKIPIF" { "Skip Record If" } else { "If…Then…Else" }).into()
     }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Show different text depending on a recipient's details.")))
+    }
     fn body(&mut self, ui: &mut egui::Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         let skip = self.rule == "SKIPIF";
         Text::new(tl!(if skip {
@@ -407,6 +426,10 @@ impl WordForm for MatchFieldsForm {
     }
     fn title(&self) -> Label {
         tl!("Match Fields").into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Tell Write which of your columns holds each detail.")))
     }
     // PLAN: assumed FormButtons (dialogs-w5)
     fn buttons(&self) -> FormButtons {

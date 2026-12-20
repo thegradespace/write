@@ -90,6 +90,10 @@ impl WordForm for DropCapForm {
         word("Drop Cap")
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Make the first letter of the paragraph large.")))
+    }
+
     fn prepare(&mut self, app: &WordApp) {
         // PLAN: assumed `WordApp::{font_catalog, font_picker_settings}` (ribbon-w11, S-L284, S-L316).
         self.catalog = CatalogRef(Some(app.font_catalog()));

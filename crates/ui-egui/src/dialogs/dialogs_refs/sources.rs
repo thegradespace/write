@@ -194,6 +194,10 @@ impl WordForm for SourceForm {
         Label::from(if self.edit { tl!("Edit Source") } else { tl!("Create Source") }.to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("The details a citation and bibliography show for this source.")))
+    }
+
     /// A refusal from the command is shown by the held OK.
     fn commands(&self) -> Vec<(String, Value)> {
         let src = serde_json::to_value(self.finished()).unwrap_or(Value::Null);
@@ -279,6 +283,10 @@ impl WordForm for SourceManagerForm {
 
     fn title(&self) -> Label {
         Label::from(tl!("Source Manager").to_string())
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Keep the sources you cite, in this document and for later.")))
     }
 
     /// Insert Citation is the Accept-role extra; there is no OK, only Close.

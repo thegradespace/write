@@ -66,6 +66,10 @@ impl WordForm for EnvelopeForm {
     fn title(&self) -> Label {
         tl!("Envelopes").into()
     }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Address an envelope and add it to the document.")))
+    }
     fn ok_label(&self) -> Option<Label> {
         Some(tl!("Add to Document").into())
     }
@@ -195,6 +199,10 @@ impl WordForm for LabelsForm {
     }
     fn title(&self) -> Label {
         tl!("Labels").into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Make a page of address or name labels.")))
     }
     fn ok_label(&self) -> Option<Label> {
         Some(tl!("New Document").into())

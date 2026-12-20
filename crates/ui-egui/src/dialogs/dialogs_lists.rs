@@ -348,6 +348,10 @@ impl WordForm for ListForm {
         word(tl!("Define New Multilevel List"))
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Set the number style and position of each list level.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         self.level_row(ui);
         let i = self.level.min(LEVELS - 1);
@@ -611,6 +615,10 @@ impl WordForm for TrackForm {
 
     fn title(&self) -> Label {
         word(tl!("Track Changes Options"))
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Choose how tracked changes and comments are shown.")))
     }
 
     // PLAN: assumed `WordForm::prepare(&mut self, &WordApp)` and `Palette::of(app)` (dialogs-w13 S-L283, ribbon-w11 S-L284)

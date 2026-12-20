@@ -106,6 +106,10 @@ impl WordForm for IndexForm {
         Label::from(tl!("Index").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Build an index from the entries you have marked.")))
+    }
+
     fn commands(&self) -> Vec<(String, Value)> {
         vec![("references.index".to_string(), self.params())]
     }
@@ -217,6 +221,10 @@ impl WordForm for MarkForm {
 
     fn title(&self) -> Label {
         Label::from(tl!("Mark Index Entry").to_string())
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Mark the selected text as an index entry.")))
     }
 
     /// Mark and Mark All are the dialog's actions; there is no OK, only Close.

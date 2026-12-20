@@ -96,6 +96,10 @@ impl WordForm for LineNumbersForm {
         tl!("Line Numbers").to_string().into()
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Number the lines in the margin.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         let lengths = self.lengths.unwrap_or_else(points);
         Checkbox::new(Bind::bound(&mut self.on)).label(tl!("Add line numbering").to_string()).show(ui);
@@ -163,6 +167,10 @@ impl WordForm for HyphenationForm {
 
     fn title(&self) -> Label {
         tl!("Hyphenation").to_string().into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Break words at line ends to even out the text.")))
     }
 
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, asks: &mut Vec<Asks>) -> bool {
@@ -255,6 +263,10 @@ impl WordForm for ManualForm {
 
     fn title(&self) -> Label {
         tl!("Manual Hyphenation").to_string().into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Choose where each word breaks.")))
     }
 
     // PLAN: assumed `WordForm::buttons` and `WordForm::cancel_label` (dialogs-w13), `FormButtons::Close` (dialogs-w5)
@@ -437,6 +449,10 @@ impl WordForm for LanguageForm {
 
     fn title(&self) -> Label {
         tl!("Language").to_string().into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Set the language the selected text is checked in.")))
     }
 
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {

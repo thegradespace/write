@@ -151,6 +151,10 @@ impl WordForm for HandwritingsForm {
         label(tl!("Handwriting"))
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("The handwriting fonts you have made, ready to type with.")))
+    }
+
     fn buttons(&self) -> FormButtons {
         FormButtons::Close
     }
@@ -552,6 +556,10 @@ impl WordForm for SetupForm {
 
     fn title(&self) -> Label {
         label(tl!("Write Your Handwriting"))
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Write each letter once to make a font of your handwriting.")))
     }
 
     fn ok_label(&self) -> Option<Label> {

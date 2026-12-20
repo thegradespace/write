@@ -473,6 +473,10 @@ impl WordForm for FieldForm {
         word("Field")
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Insert a field that fills itself in, such as a date or page count.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         Row::new().show(ui, |ui, _| {
             // Left: category and field names.

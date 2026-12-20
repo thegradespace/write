@@ -115,6 +115,10 @@ impl WordForm for EncloseForm {
         Label::from(tl!("Enclose Characters"))
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Put a character inside a circle or other shape.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         FieldGroup::new(Label::from(tl!("Style"))).show(ui, |ui, _| {
             radios(ui, tl!("Style"), &mut self.style, &[("none", "None"), ("shrink", "Shrink text"), ("enlarge", "Enlarge symbol")], true, true);

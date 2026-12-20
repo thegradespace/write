@@ -63,6 +63,10 @@ impl WordForm for ChartTypeForm {
         Label::from(if self.change { tl!("Change Chart Type").to_string() } else { tl!("Insert Chart").to_string() })
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Pick the kind of chart to show your data.")))
+    }
+
     fn prepare(&mut self, app: &WordApp) {
         self.colors = accents(app);
     }
@@ -335,6 +339,10 @@ impl WordForm for ChartDataForm {
 
     fn title(&self) -> Label {
         Label::from(tl!("Edit Data").to_string())
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Change the numbers and names the chart shows.")))
     }
 
     /// OK is enabled while every cell is a number; the cell that is not is named under the grid.

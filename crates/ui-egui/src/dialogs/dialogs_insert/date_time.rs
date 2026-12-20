@@ -95,6 +95,10 @@ impl WordForm for DateTimeForm {
         word("Date and Time")
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Insert today's date or time in the format you choose.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         Row::new().show(ui, |ui, _| {
             Stack::new().show(ui, |ui, _| {

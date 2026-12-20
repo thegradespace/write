@@ -230,7 +230,13 @@ impl StackDialog for ManageStylesDialog {
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         let close = [FooterButton::new(label(tl!("Close")), DialogRole::Cancel)];
-        let shown = Dialog::new(label(tl!("Manage Styles"))).buttons(close).show(ui, |ui, _| self.body(ui));
+        let shown = super::look::shape(Dialog::new(label(tl!("Manage Styles")))).buttons(close).footer(|ui, _| super::look::note_footer(ui)).show(
+            ui,
+            |ui, _| {
+                super::look::footer_band(ui);
+                self.body(ui)
+            },
+        );
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 

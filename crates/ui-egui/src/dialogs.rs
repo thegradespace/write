@@ -21,6 +21,7 @@ pub(crate) mod handwriting;
 pub(crate) mod handwriting_ipad;
 pub(crate) mod host;
 mod link;
+pub(crate) mod look;
 mod macros;
 mod mailings;
 pub(crate) mod merge_dialogs;

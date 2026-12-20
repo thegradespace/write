@@ -245,6 +245,10 @@ impl WordForm for ControlForm {
         word("Content Control Properties")
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Name the control and choose how it behaves.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         Stack::new().show(ui, |ui, _| {
             text_field(ui, "title", "Title", &mut self.title);

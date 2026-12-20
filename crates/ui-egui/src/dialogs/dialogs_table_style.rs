@@ -750,6 +750,10 @@ impl WordForm for TableStyleForm {
         if self.id.is_none() { lab("New Table Style") } else { lab("Modify Table Style") }
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Set how each part of a table in this style looks.")))
+    }
+
     fn prepare(&mut self, app: &WordApp) {
         // PLAN: assumed `WordForm::prepare(&mut self, &WordApp)` and `Palette::of` (dialogs-w13 S-L283, ribbon-w11 S-L284)
         self.palette = Palette::of(app);

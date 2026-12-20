@@ -460,6 +460,10 @@ impl WordForm for FontForm {
         Label::from(tl!("Font"))
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Set the typeface, size, style and effects of the selected text.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, asks: &mut Vec<Asks>) -> bool {
         let (was_font, was_ea) = (self.font.clone(), self.font_ea.clone());
         // The old dialog's three framed boxes: an untitled one of label and control rows (labels at the start, controls

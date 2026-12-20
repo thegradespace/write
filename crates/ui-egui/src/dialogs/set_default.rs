@@ -49,6 +49,10 @@ impl WordForm for SetDefaultForm {
         Label::from(tl!("Set As Default").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Use these settings for new documents too.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         Stack::new().show(ui, |ui, _| {
             let all = &mut self.all;

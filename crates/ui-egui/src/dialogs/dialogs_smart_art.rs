@@ -71,6 +71,10 @@ impl WordForm for SmartArtForm {
         Label::from(tl!("Insert Diagram").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Pick a diagram to show a list, process or hierarchy.")))
+    }
+
     fn prepare(&mut self, app: &WordApp) {
         self.theme = app.session.doc.settings.theme_colors.clone();
     }

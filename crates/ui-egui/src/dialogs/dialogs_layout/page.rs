@@ -209,6 +209,10 @@ impl WordForm for SizeForm {
         tl!("Size").to_string().into()
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Set the exact size and rotation.")))
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         self.settle();
         let lengths = self.lengths.unwrap_or_else(points);
@@ -402,6 +406,10 @@ impl WordForm for PageNumbersForm {
 
     fn title(&self) -> Label {
         tl!("Page Number Format").to_string().into()
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Choose how page numbers look and where they start.")))
     }
 
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
