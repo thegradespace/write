@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 #[cfg(not(target_arch = "wasm32"))]
 use craft::ui::fonts::SystemCandidates;
-use craft::ui::fonts::{EmbeddedFace, I18nScripts, UiFonts};
+use craft::ui::fonts::{EmbeddedFace, Family, I18nScripts, UiFonts};
 #[cfg(test)]
 use craft::ui::fonts::{FontRef, Stack};
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -16,6 +16,9 @@ use crate::i18n::Lang;
 // PLAN(chrome-w12): build.rs embeds the craft faces into `craft_fonts.rs`
 pub static CRAFT_FONTS: &[EmbeddedFace] = include!(concat!(env!("OUT_DIR"), "/craft_fonts.rs"));
 
+/// The interface family led by the maths face, for symbols shown as text (Math AutoCorrect's list).
+pub(crate) const MATH: &str = "math";
+
 /// The interface fonts for `lang`: WordCraft's own Inter and the embedded craft faces, ordered by the language's
 /// scripts, and installed system fonts loaded on demand where the platform has them.
 pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
@@ -27,7 +30,13 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
 pub(crate) fn ui_fonts_with_optional_faces(lang: Lang, faces: &[EmbeddedFace]) -> UiFonts<'static> {
     let codes: Vec<&str> = Lang::all().map(Lang::code).collect();
     let os_locale = wordcraft_engine::system_locale();
-    let fonts = UiFonts::new(&I18nScripts).craft_faces(&own_inter()).craft_faces(faces).languages(&codes).ui_language(lang.code());
+    // The family the dialogs draw symbols in: the maths face first, so Inter's look-alike letters (its ϝ is an F)
+    // don't stand in for a symbol. Without the face (the web build) it is the interface chain as it is.
+    let math = Family::named(MATH).script("Zmth");
+    let fonts = UiFonts::new(&I18nScripts).craft_faces(&own_inter()).craft_faces(faces).family(math);
+    #[cfg(not(target_arch = "wasm32"))]
+    let fonts = fonts.craft_faces(&[math_face()]);
+    let fonts = fonts.languages(&codes).ui_language(lang.code());
     let fonts = match os_locale {
         Some(locale) => fonts.os_locale(locale),
         None => fonts,
@@ -50,6 +59,13 @@ fn own_inter() -> [EmbeddedFace; 2] {
         bytes,
         role: None,
     })
+}
+
+/// Noto Sans Math, behind every other face: it draws the maths symbols Inter lacks (Math AutoCorrect's ∓ ⋅ ∗ and the
+/// digamma ϝ), which otherwise show as empty boxes or another font's look-alike letter.
+#[cfg(not(target_arch = "wasm32"))]
+fn math_face() -> EmbeddedFace {
+    EmbeddedFace { family: "Noto Sans Math", style: "Regular", scripts: &["Zmth"], index: 0, bytes: wordcraft_fonts::bundled_ui_math(), role: None }
 }
 
 #[cfg(test)]
@@ -180,6 +196,33 @@ mod tests {
             let missing = missing_glyphs(&stack, &family, samples, false);
             assert!(missing.is_empty(), "symbols without a glyph in {family:?}: {missing:#?}");
         }
+    }
+
+    /// Every symbol Math AutoCorrect lists draws in the interface fonts, also without the optional craft-fonts faces:
+    /// ∓, ⋅ and ∗ once drew as empty boxes, and the digamma as another font's "F".
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn math_autocorrect_symbols_have_glyphs() {
+        let stack = ui_fonts_with_optional_faces(Lang::EN, &[]).stack();
+        let symbols: Vec<String> = wordcraft_doc::math_symbols::SYMBOLS.iter().map(|(_, c)| c.to_string()).collect();
+        for named in ["∓", "⋅", "∗", "ϝ"] {
+            assert!(symbols.iter().any(|s| s == named), "{named} is no longer in the table");
+        }
+        for family in [FontRef::proportional(), FontRef::named(craft::ui::fonts::SEMIBOLD)] {
+            let samples = symbols.iter().map(|s| Sample::new("en", "math", s));
+            // Neither Inter nor Noto Sans Math has these; the installed system fonts draw them, as before.
+            const FROM_SYSTEM: [char; 9] = ['℘', '℧', '┴', '┬', '▁', '〖', '〗', '├', '┤'];
+            let missing: Vec<_> =
+                missing_glyphs(&stack, &family, samples, false).into_iter().filter(|m| !FROM_SYSTEM.contains(&m.character)).collect();
+            assert!(missing.is_empty(), "maths symbols without a glyph in {family:?}: {missing:#?}");
+        }
+        // Inter has its own ϝ, drawn like an F; the dialogs' symbol family must reach the maths face first.
+        let chain = stack.chain(&FontRef::named(MATH));
+        assert!(chain.first().is_some_and(|face| face.contains("Noto Sans Math")), "the maths family doesn't lead with Noto Sans Math: {chain:?}");
+        // The bundled file is cut to leave Arabic out: the full face has Arabic letters, which would keep Arabic
+        // interface text from the installed Arabic font.
+        let arabic = [Sample::new("ar", "arabic", "مرحبا")];
+        assert!(!missing_glyphs(&stack, &FontRef::named(MATH), arabic, false).is_empty(), "the maths face draws Arabic");
     }
 
     /// An installed Arabic font is asked for only when Arabic text needs one (and no embedded

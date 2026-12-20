@@ -24,6 +24,8 @@ mod fallback_data;
 mod lookup;
 mod names;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use face::bundled_ui_math;
 use face::{BUNDLED, FontBytes};
 pub use face::{FALLBACK_FAMILY, FaceRef, FontFace, UnscaledMetrics, bundled, bundled_inter};
 #[cfg(test)]

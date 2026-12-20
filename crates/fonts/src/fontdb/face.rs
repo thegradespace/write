@@ -20,6 +20,15 @@ pub fn bundled_inter() -> [(&'static str, &'static [u8]); 2] {
     [("Regular", INTER_REGULAR), ("SemiBold", INTER_SEMIBOLD)]
 }
 
+/// The bundled Noto Sans Math Regular, for the interface only: a fallback face for the maths symbols the interface
+/// shows as text (Math AutoCorrect's ∓ ⋅ ∗ ϝ), which Inter lacks. Documents never draw with it. The web build leaves it
+/// out to keep within its size budget. The file is cut to drop the Arabic block, so Arabic interface text still reaches
+/// an Arabic face.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn bundled_ui_math() -> &'static [u8] {
+    include_bytes!("../../../../assets/fonts/NotoSansMath-Regular.ttf")
+}
+
 static INTER_REGULAR: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf");
 static INTER_SEMIBOLD: &[u8] = include_bytes!("../../../../assets/fonts/Inter-SemiBold.ttf");
 

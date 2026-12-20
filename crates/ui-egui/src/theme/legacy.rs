@@ -1050,6 +1050,8 @@ mod tests {
         // The ➢ bullet is a value for `para.bullets`; its menu tile draws the shape instead.
         let exempt = |c: char, file: &str| match file {
             "equation_tab.rs" => matches!(c, '≜' | '┬'),
+            // The maths face's test samples: the dialogs' symbol family draws them, not these definitions.
+            "app/fonts.rs" => matches!(c, '∓' | '⋅' | '∗'),
             _ if file == "ribbon.rs" || file.starts_with("ribbon/") => c == '➢',
             _ => false,
         };
