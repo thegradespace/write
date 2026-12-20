@@ -115,7 +115,7 @@ fn main() {
     let wanted = |name: &str| only.is_empty() || only.iter().any(|p| name.starts_with(p.as_str()));
 
     for case in cases().into_iter().filter(|c| wanted(&c.name)) {
-        let request = Request { task: case.task.clone(), text: sample(case.sample) };
+        let request = Request::new(case.task.clone(), sample(case.sample));
         let probe = Probe::new(Options::default());
         let result = run(&probe, Provider::Claude, Some(&key), &request);
         report(&out_dir, &case.name, case.sample, &request, &probe, &result);
@@ -135,13 +135,13 @@ fn main() {
 /// quotes, so this checks the service rewords every note and keeps the count and the order.
 fn retone(out_dir: &Path, key: &Secret) {
     for s in ["essay", "fiction"] {
-        let request = Request { task: Task::Feedback(Tone::Balanced), text: sample(s) };
+        let request = Request::new(Task::Feedback(Tone::Balanced), sample(s));
         let probe = Probe::new(Options::default());
         let result = run(&probe, Provider::Claude, Some(key), &request);
         report(out_dir, &format!("retone-{s}-base"), s, &request, &probe, &result);
         let Ok(Outcome::Fixes(base)) = result else { continue };
         for (label, tone) in [("calm", Tone::Calm), ("harsh", Tone::Harsh)] {
-            let request = Request { task: Task::Retone { tone, fixes: base.clone() }, text: sample(s) };
+            let request = Request::new(Task::Retone { tone, fixes: base.clone() }, sample(s));
             let probe = Probe::new(Options::default());
             let result = run(&probe, Provider::Claude, Some(key), &request);
             report(out_dir, &format!("retone-{s}-{label}"), s, &request, &probe, &result);
@@ -160,7 +160,7 @@ fn retone(out_dir: &Path, key: &Secret) {
 fn grow(out_dir: &Path, key: &Secret) {
     let mut answers: Vec<(String, String)> = Vec::new();
     for (step, answer) in GROW_ANSWERS.iter().enumerate() {
-        let request = Request { task: Task::Grow { answers: answers.clone() }, text: sample("idea") };
+        let request = Request::new(Task::Grow { answers: answers.clone() }, sample("idea"));
         let probe = Probe::new(Options::default());
         let result = run(&probe, Provider::Claude, Some(key), &request);
         report(out_dir, &format!("grow-{}", step + 1), "idea", &request, &probe, &result);
@@ -170,7 +170,7 @@ fn grow(out_dir: &Path, key: &Secret) {
 }
 
 fn errors(out_dir: &Path, key: &Secret) {
-    let request = Request { task: Task::Check, text: sample("letter") };
+    let request = Request::new(Task::Check, sample("letter"));
     // A made-up key.
     let probe = Probe::new(Options::default());
     let result = run(&probe, Provider::Claude, Some(&Secret::new("sk-ant-invalid-test")), &request);

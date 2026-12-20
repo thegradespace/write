@@ -1,6 +1,7 @@
 //! The words sent to the service for each task. Pure functions, so they can be read and tested
 //! without a network.
 
+use crate::memory::{Trend, WINDOW_DAYS};
 use crate::{GROW_QUESTIONS, Request, Target, Task, Tone};
 
 /// How hard the service should think. Small edits need little; drafting and judging need more.
@@ -130,13 +131,16 @@ If a question cannot be answered from the text, say so in the answer.",
         Task::Feedback(tone) => Prompt {
             system: format!(
                 "{COACH}\n{COACH_RULE}\n\n{FEEDBACK_CHOICE}\n\
-Reply with a JSON array only, with no code fence: exactly three objects, most important first. Each has three string fields: \
+Reply with a JSON array only, with no code fence: exactly three objects, most important first. Each has four string fields: \
 \"title\" (two to four words naming the problem), \
-\"note\" (two or three sentences to the writer about the problem and what to consider) and \
-\"quote\" (a short run of words copied exactly from the writing that shows the problem, at most twelve words).\n\
+\"note\" (two or three sentences to the writer about the problem and what to consider), \
+\"quote\" (a short run of words copied exactly from the writing that shows the problem, at most twelve words) and \
+\"kind\" (the one word from this list that best names the problem: {}).\n\
 Write the titles and notes in the language the writing is in.\n\
-Tone: {} The tone changes only the wording of each note, never which problems you choose or their order.",
-                tone_line(*tone)
+Tone: {} The tone changes only the wording of each note, never which problems you choose or their order.{}",
+                areas(),
+                tone_line(*tone),
+                history_line(&request.history)
             ),
             user: text,
             effort: Effort::Medium,
@@ -165,6 +169,29 @@ Do not offer options, examples or possible answers; the writer thinks of those."
         },
         Task::Ping => Prompt { system: "Reply with the single word OK.".to_owned(), user: "Hello".to_owned(), effort: Effort::Low },
     }
+}
+
+/// The kinds a Feedback note may name, as the prompt lists them.
+fn areas() -> String {
+    crate::memory::Area::ALL.map(crate::memory::Area::id).join(", ")
+}
+
+/// What the Coach remembers, as counts only. Nothing of the earlier writing or notes is sent.
+fn history_line(history: &[Trend]) -> String {
+    if history.is_empty() {
+        return String::new();
+    }
+    let counts: Vec<String> = history
+        .iter()
+        .map(|t| format!("{}: {} in the last {WINDOW_DAYS} days, {} in the {WINDOW_DAYS} days before", t.area.id(), t.recent, t.before))
+        .collect();
+    format!(
+        "\n\nThis writer's earlier reads found these kinds of problem (counts of notes only): {}. \
+Choose the three problems from this writing alone, exactly as you would without these counts. \
+When one of your three is a kind that keeps coming up, you may say so in one short clause of its note. \
+Never claim progress or a pattern that these counts and this writing do not show.",
+        counts.join("; ")
+    )
 }
 
 fn tone_line(tone: Tone) -> &'static str {

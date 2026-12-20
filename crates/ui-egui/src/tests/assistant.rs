@@ -13,11 +13,13 @@ const KEY: &str = "test-key-never-sent-9z8y";
 struct Scripted {
     reply: String,
     asked: std::sync::Mutex<Vec<String>>,
+    systems: std::sync::Mutex<Vec<String>>,
 }
 
 impl Transport for Scripted {
     fn send(&self, _: Provider, _: &Secret, prompt: &Prompt) -> Result<String, Error> {
         self.asked.lock().unwrap().push(prompt.user.clone());
+        self.systems.lock().unwrap().push(prompt.system.clone());
         Ok(self.reply.clone())
     }
 }
@@ -29,7 +31,7 @@ fn app_with(text: &str, reply: &str) -> (WordApp, Arc<Scripted>) {
     let keys = MemoryKeys::default();
     keys.store(Provider::Claude, &Secret::new(KEY)).unwrap();
     a.assistant.keys = Arc::new(keys);
-    let service = Arc::new(Scripted { reply: reply.to_owned(), asked: Default::default() });
+    let service = Arc::new(Scripted { reply: reply.to_owned(), asked: Default::default(), systems: Default::default() });
     a.assistant.transport = service.clone();
     assistant::open(&mut a, &json!({"mode": "assist"}));
     (a, service)
@@ -414,7 +416,7 @@ fn changing_the_tone_rewords_the_same_notes_and_sends_only_the_notes() {
 
     let reworded = r#"[{"title":"Opening","note":"Lead with why. Now.","quote":"x"},{"title":"Detail","note":"Which parcel? Say it.","quote":""},
 {"title":"Ending","note":"It stops. Finish it.","quote":""}]"#;
-    let service2 = Arc::new(Scripted { reply: reworded.into(), asked: Default::default() });
+    let service2 = Arc::new(Scripted { reply: reworded.into(), asked: Default::default(), systems: Default::default() });
     a.assistant.transport = service2.clone();
     a.ui.assistant.tone = Tone::Harsh;
     assistant::retone(&mut a, None);
@@ -607,4 +609,68 @@ fn the_pane_shows_go_and_a_send_card_and_accept_lands_in_the_document() {
     h.get_by_label("Accept").click();
     h.run_steps(3);
     assert_eq!(text(h.state_mut()), "Dear Sam,\nI will receive the parcel.\nBest wishes.");
+}
+
+const KINDS: &str = r#"[{"title":"Opening","note":"Say why it matters first.","quote":"recieve the parcel","kind":"purpose"},
+{"title":"Detail","note":"Which parcel?","quote":"","kind":"evidence"},{"title":"Ending","note":"It stops short.","quote":"","kind":"clarity"}]"#;
+
+#[test]
+fn the_coach_remembers_kinds_sends_only_counts_and_shows_progress() {
+    let (mut a, service) = app_with("I will recieve the parcel tomorrow.", KINDS);
+    a.ui.assistant.ask_first = false;
+    a.ui.assistant.mode = Mode::Coach;
+    assistant::ask(&mut a, Task::Feedback(Tone::Balanced), None);
+    settle(&mut a);
+    assert!(!service.systems.lock().unwrap()[0].contains("earlier reads"), "a first read has no history");
+    assistant::accept_fix(&mut a, 0);
+    let memory = a.assistant.memory.as_ref().expect("a read is remembered");
+    assert_eq!(memory.reads().len(), 1);
+    assert_eq!(memory.kept(), (1, 3));
+
+    // The second read carries counts of the first one's kinds, and the writing goes as before.
+    assistant::ask(&mut a, Task::Feedback(Tone::Balanced), None);
+    settle(&mut a);
+    let system = service.systems.lock().unwrap()[1].clone();
+    assert!(system.contains("purpose: 1 in the last 30 days"), "{system}");
+    assert!(!system.contains("Say why it matters first."), "no earlier note is sent");
+    let asked = service.asked.lock().unwrap().clone();
+    assert_eq!(asked[1], asked[0]);
+
+    let lines = assistant::progress_lines(&a.assistant.memory.as_ref().unwrap().trends(wordcraft_assistant::memory::day_of(now_seconds())));
+    assert_eq!(lines.len(), 3);
+    assert!(lines[0].ends_with("2 in the last 30 days"), "{lines:?}");
+
+    a.run("ui.dialog", json!({"name": "assistant", "mode": "coach"})).unwrap();
+    let mut h = harness(a);
+    h.run_steps(4);
+    assert!(h.query_all_by_label("Your progress").next().is_some());
+    assert!(h.query_all_by_label_contains("You kept 1 of 6 notes").next().is_some());
+}
+
+#[test]
+fn with_memory_off_nothing_is_kept_or_sent_and_forget_clears_it() {
+    let (mut a, service) = app_with("I will recieve the parcel tomorrow.", KINDS);
+    a.ui.assistant.ask_first = false;
+    assistant::ask(&mut a, Task::Feedback(Tone::Balanced), None);
+    settle(&mut a);
+    assert_eq!(a.assistant.memory.as_ref().map(|m| m.reads().len()), Some(1));
+    assistant::forget_progress(&mut a);
+    a.ui.assistant.remember = false;
+    assistant::ask(&mut a, Task::Feedback(Tone::Balanced), None);
+    settle(&mut a);
+    assert!(a.assistant.memory.is_none(), "nothing is opened or kept while it is off");
+    a.ui.assistant.remember = true;
+    assistant::ask(&mut a, Task::Feedback(Tone::Balanced), None);
+    settle(&mut a);
+    assert!(!service.systems.lock().unwrap()[2].contains("earlier reads"), "forgotten reads are not counted");
+
+    // The question before sending says counts go with a read that has history.
+    a.ui.assistant.ask_first = true;
+    assistant::ask(&mut a, Task::Feedback(Tone::Balanced), None);
+    let planned = a.assistant.planned.clone().expect("waiting for Send");
+    assert!(assistant::sending(&planned).contains("counts of the kinds of problem"), "{}", assistant::sending(&planned));
+}
+
+fn now_seconds() -> i64 {
+    i64::try_from(web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).unwrap().as_secs()).unwrap()
 }

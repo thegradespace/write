@@ -28,6 +28,8 @@ pub struct Fix {
     pub note: String,
     /// Words copied from the writing, or empty when the service quoted something that is not there.
     pub quote: String,
+    /// The kind of problem, for the Coach's memory. Other when the reply named none on the list.
+    pub area: crate::memory::Area,
 }
 
 /// The reply to `request`, parsed and checked.
@@ -165,6 +167,7 @@ fn retoned(before: &[Fix], reply: &str) -> Result<Vec<Fix>, Error> {
                 title: if title.is_empty() { old.title.clone() } else { title },
                 note: if note.is_empty() { old.note.clone() } else { note },
                 quote: old.quote.clone(),
+                area: old.area,
             }
         })
         .collect())
@@ -179,7 +182,8 @@ fn fixes(text: &str, reply: &str) -> Result<Vec<Fix>, Error> {
         }
         let quote = field(&item, "quote");
         let quote = if text.contains(&quote) { quote } else { String::new() };
-        out.push(Fix { title, note, quote });
+        let area = crate::memory::Area::parse(&field(&item, "kind"));
+        out.push(Fix { title, note, quote, area });
     }
     if out.is_empty() { Err(Error::BadReply("no notes".to_owned())) } else { Ok(out) }
 }

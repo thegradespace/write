@@ -14,6 +14,7 @@ pub mod ideas;
 pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod live;
+pub mod memory;
 pub mod prompt;
 pub mod reply;
 
@@ -160,6 +161,16 @@ pub fn is_question(instruction: &str) -> bool {
 pub struct Request {
     pub task: Task,
     pub text: String,
+    /// Feedback only: how often each kind of problem came up in this writer's earlier reads, as
+    /// counts. Empty when the writer has turned the Coach's memory off or has no earlier reads.
+    pub history: Vec<memory::Trend>,
+}
+
+impl Request {
+    /// A request with no history.
+    pub fn new(task: Task, text: impl Into<String>) -> Self {
+        Self { task, text: text.into(), history: Vec::new() }
+    }
 }
 
 /// What came back, already checked against the text that was sent.

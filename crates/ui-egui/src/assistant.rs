@@ -23,7 +23,7 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
 use wordcraft_assistant::{
-    Error, Fix, GROW_QUESTIONS, KeyStore, Kind, Mode, Outcome, Provider, Request, Secret, Suggestion, Target, Task, Tone, Transport, ideas,
+    Error, Fix, GROW_QUESTIONS, KeyStore, Kind, Mode, Outcome, Provider, Request, Secret, Suggestion, Target, Task, Tone, Transport, ideas, memory,
 };
 
 use crate::WordApp;
@@ -130,6 +130,10 @@ pub(crate) struct AssistantPane {
     pub error: Option<Error>,
     pub idea: String,
     pub bank: Option<ideas::Bank>,
+    /// The Coach's memory, opened on first use.
+    pub memory: Option<memory::Memory>,
+    /// The memory's id for the notes on show, so a kept note is counted against its read.
+    pub memory_read: Option<u64>,
     /// Options › Assistant: the key being typed for each service, and the last test's result.
     pub typed: [String; 2],
     pub test_result: Option<Result<(), Error>>,
@@ -161,6 +165,8 @@ impl Default for AssistantPane {
             error: None,
             idea: String::new(),
             bank: None,
+            memory: None,
+            memory_read: None,
             typed: Default::default(),
             test_result: None,
             saved: Saved::default(),
@@ -252,11 +258,14 @@ pub struct AssistantPrefs {
     pub tone: Tone,
     /// Show what will be sent, and wait for Send, before every request.
     pub ask_first: bool,
+    /// Keep the kinds of problem the coach finds, on this computer, and send their counts with
+    /// each read so it can tell what keeps coming back.
+    pub remember: bool,
 }
 
 impl Default for AssistantPrefs {
     fn default() -> Self {
-        Self { provider: Provider::default(), mode: Mode::default(), tone: Tone::default(), ask_first: true }
+        Self { provider: Provider::default(), mode: Mode::default(), tone: Tone::default(), ask_first: true, remember: true }
     }
 }
 
@@ -411,7 +420,11 @@ pub(crate) fn ask(app: &mut WordApp, task: Task, ctx: Option<&egui::Context>) {
         return;
     }
     let document = app.session.document_id();
-    let planned = Planned { request: Request { task, text }, scope, provider: app.ui.assistant.provider, test: false, document };
+    let mut request = Request::new(task, text);
+    if matches!(request.task, Task::Feedback(_)) {
+        request.history = history(app);
+    }
+    let planned = Planned { request, scope, provider: app.ui.assistant.provider, test: false, document };
     if app.ui.assistant.ask_first {
         app.assistant.planned = Some(planned);
     } else {
@@ -432,7 +445,7 @@ pub(crate) fn retone(app: &mut WordApp, ctx: Option<&egui::Context>) {
     let text = fixes.iter().map(|f| format!("{} {}", f.title, f.note)).collect::<Vec<_>>().join("\n");
     let (document, scope) = st.about.clone().unwrap_or((app.session.document_id(), Scope::Document));
     let task = Task::Retone { tone: app.ui.assistant.tone, fixes };
-    let planned = Planned { request: Request { task, text }, scope, provider: app.ui.assistant.provider, test: false, document };
+    let planned = Planned { request: Request::new(task, text), scope, provider: app.ui.assistant.provider, test: false, document };
     if app.ui.assistant.ask_first {
         app.assistant.planned = Some(planned);
     } else {
@@ -535,6 +548,10 @@ fn finish(app: &mut WordApp, planned: &Planned, result: Result<Outcome, Error>) 
             let kept: Vec<bool> = if reworded { st.fixes.iter().map(|c| c.accepted).collect() } else { Vec::new() };
             st.fixes = fixes.into_iter().enumerate().map(|(at, fix)| FixCard { fix, accepted: kept.get(at).copied().unwrap_or(false) }).collect();
             st.fixes_tone = tone;
+            if !reworded {
+                let areas: Vec<memory::Area> = st.fixes.iter().map(|c| c.fix.area).collect();
+                remember(app, &areas);
+            }
         }
         Ok(Outcome::Question(question)) => {
             st.grow.question = Some(question);
@@ -707,7 +724,15 @@ pub(crate) fn accept_fix(app: &mut WordApp, at: usize) {
     }
     let note = format!("{}: {}", card.fix.title, card.fix.note);
     match app.run("review.newComment", json!({"text": note})) {
-        Ok(_) => app.assistant.fixes[at].accepted = true,
+        Ok(_) => {
+            app.assistant.fixes[at].accepted = true;
+            if let Some(id) = app.assistant.memory_read
+                && let Some(memory) = coach_memory(app)
+                && let Err(error) = memory.keep(id, at)
+            {
+                app.assistant.message = Some(error);
+            }
+        }
         Err(error) => app.assistant.message = Some(error),
     }
     if before.get("anchor").is_some() {
@@ -755,6 +780,62 @@ fn bank(app: &mut WordApp) -> Option<&mut ideas::Bank> {
         }
     }
     app.assistant.bank.as_mut()
+}
+
+/// The Coach's memory, or None when the writer has turned it off or it cannot be read. Without a
+/// profile folder (tests) it lives in memory only.
+pub(crate) fn coach_memory(app: &mut WordApp) -> Option<&mut memory::Memory> {
+    if !app.ui.assistant.remember {
+        return None;
+    }
+    if app.assistant.memory.is_none() {
+        let opened = match profile_folder() {
+            Some(folder) => memory::Memory::open(&folder),
+            None => Ok(memory::Memory::default()),
+        };
+        match opened {
+            Ok(memory) => app.assistant.memory = Some(memory),
+            Err(error) => {
+                app.assistant.message = Some(error);
+                return None;
+            }
+        }
+    }
+    app.assistant.memory.as_mut()
+}
+
+/// Counts of the kinds of problem earlier reads found, to send with a new read.
+fn history(app: &mut WordApp) -> Vec<memory::Trend> {
+    let today = memory::day_of(now());
+    coach_memory(app).map(|m| m.trends(today)).unwrap_or_default()
+}
+
+/// Keeps the kinds of a new read's notes, with nothing of the writing or the notes themselves.
+fn remember(app: &mut WordApp, areas: &[memory::Area]) {
+    app.assistant.memory_read = None;
+    let day = memory::day_of(now());
+    let Some(memory) = coach_memory(app) else { return };
+    match memory.record(day, areas) {
+        Ok(id) => app.assistant.memory_read = Some(id),
+        Err(error) => app.assistant.message = Some(error),
+    }
+}
+
+/// Options › Assistant › Forget: empties the memory and removes its file.
+pub(crate) fn forget_progress(app: &mut WordApp) {
+    app.assistant.memory_read = None;
+    let result = match app.assistant.memory.as_mut() {
+        Some(memory) => memory.forget(),
+        None => match profile_folder() {
+            Some(folder) => memory::Memory::open(&folder).and_then(|mut m| m.forget()),
+            None => Ok(()),
+        },
+    };
+    app.assistant.memory = None;
+    app.assistant.message = Some(match result {
+        Ok(()) => tl!("The coach has forgotten your progress.").to_string(),
+        Err(error) => error,
+    });
 }
 
 #[cfg(all(not(target_arch = "wasm32"), not(test)))]
@@ -1080,6 +1161,7 @@ fn feedback(app: &mut WordApp, ui: &mut Ui) {
     status(app, ui);
     let shown = app.assistant.fixes.clone();
     if shown.is_empty() {
+        your_progress(app, ui);
         return;
     }
     Text::new(tl!("Top 3 fixes")).role(TypeRole::BodyStrong).show(ui);
@@ -1115,6 +1197,62 @@ fn feedback(app: &mut WordApp, ui: &mut Ui) {
         .role(TypeRole::Caption)
         .shade(Shade::Faint)
         .show(ui);
+    your_progress(app, ui);
+}
+
+/// The lines of the progress card: what keeps coming up and what has eased, most first. Pure, so
+/// tests can read it without drawing.
+pub(crate) fn progress_lines(trends: &[memory::Trend]) -> Vec<String> {
+    let days = memory::WINDOW_DAYS.to_string();
+    trends
+        .iter()
+        .filter(|t| t.recent > 0 || t.easing())
+        .take(3)
+        .map(|t| {
+            let area = tl!(t.area.label()).to_string();
+            let recent = t.recent.to_string();
+            let before = t.before.to_string();
+            let values = [("area", area.as_str()), ("n", recent.as_str()), ("before", before.as_str()), ("days", days.as_str())];
+            if t.easing() {
+                fmt(tl!("{area}: {n} in the last {days} days, down from {before}"), &values)
+            } else {
+                fmt(tl!("{area}: {n} in the last {days} days"), &values)
+            }
+        })
+        .collect()
+}
+
+/// Your progress: the kinds of problem the coach keeps finding, from the memory on this computer.
+fn your_progress(app: &mut WordApp, ui: &mut Ui) {
+    let today = memory::day_of(now());
+    let Some(memory) = coach_memory(app) else { return };
+    if memory.reads().is_empty() {
+        return;
+    }
+    let trends = memory.trends(today);
+    let (kept, given) = memory.kept();
+    let lines = progress_lines(&trends);
+    let focus = trends.iter().find(|t| t.recent > 0).map(|t| t.area);
+    Section::fixed(tl!("Your progress").to_string()).show(ui, |ui, _| {
+        if lines.is_empty() {
+            Text::new(tl!("No reads in the last two months yet.")).shade(Shade::Faint).show(ui);
+        }
+        for line in &lines {
+            Text::new(line.clone()).show(ui);
+        }
+        if let Some(area) = focus {
+            Text::new(fmt(tl!("To try next: {tip}"), &[("tip", tl!(area.tip()))])).italic().show(ui);
+        }
+        let (kept, given) = (kept.to_string(), given.to_string());
+        Text::new(fmt(tl!("You kept {kept} of {given} notes as comments."), &[("kept", &kept), ("given", &given)]))
+            .role(TypeRole::Caption)
+            .shade(Shade::Faint)
+            .show(ui);
+        Text::new(tl!("Kept on this computer. Only these counts go with a read, never earlier writing or notes."))
+            .role(TypeRole::Caption)
+            .shade(Shade::Faint)
+            .show(ui);
+    });
 }
 
 fn grow(app: &mut WordApp, ui: &mut Ui) {
@@ -1210,6 +1348,22 @@ pub(crate) fn options_page(app: &mut WordApp, ui: &mut Ui) -> bool {
         app.ui.assistant.ask_first = on;
         changed = true;
     }
+    if let Some(on) =
+        Checkbox::new(Bind::given(app.ui.assistant.remember)).label(tl!("Let the coach remember what it finds")).show(ui).value().copied()
+    {
+        app.ui.assistant.remember = on;
+        app.assistant.memory = None;
+        changed = true;
+    }
+    Row::new().show(ui, |ui, _| {
+        Text::new(tl!("The kinds of problem each read finds stay on this computer, and only their counts are sent."))
+            .role(TypeRole::Caption)
+            .shade(Shade::Faint)
+            .show(ui);
+        if Button::new(tl!("Forget my progress")).show(ui).clicked() {
+            forget_progress(app);
+        }
+    });
     let who = [Entry::new(Provider::Claude, tl!("Claude")), Entry::new(Provider::OpenAi, tl!("OpenAI"))];
     if let Some(provider) = Segmented::new(tl!("Who answers").to_string(), Bind::given(app.ui.assistant.provider), &who).show(ui).value().copied() {
         app.ui.assistant.provider = provider;
@@ -1266,7 +1420,7 @@ fn saved_key(app: &mut WordApp, ui: &mut Ui, provider: Provider, ending: &str) {
     });
     if test {
         app.assistant.test_result = None;
-        let request = Request { task: Task::Ping, text: String::new() };
+        let request = Request::new(Task::Ping, String::new());
         let document = app.session.document_id();
         send(app, Planned { request, scope: Scope::Document, provider, test: true, document }, Some(ui.ctx()));
     }
@@ -1360,6 +1514,7 @@ pub fn show_samples(app: &mut WordApp) {
                 note: "The first paragraph describes the room before we know why it matters. Think about what a reader needs to care about first."
                     .to_owned(),
                 quote: "Every Thursday evening".to_owned(),
+                area: memory::Area::Structure,
             },
             accepted: true,
         },
@@ -1368,6 +1523,7 @@ pub fn show_samples(app: &mut WordApp) {
                 title: "Show, don't tell".to_owned(),
                 note: "You tell us the cross-talk is the point. Is there a moment you saw that would let the reader see it too?".to_owned(),
                 quote: "The cross-talk is the point.".to_owned(),
+                area: memory::Area::Evidence,
             },
             accepted: false,
         },
@@ -1376,12 +1532,29 @@ pub fn show_samples(app: &mut WordApp) {
                 title: "Tense".to_owned(),
                 note: "The piece moves between present and past. Decide which one the reader should stay in.".to_owned(),
                 quote: String::new(),
+                area: memory::Area::Grammar,
             },
             accepted: false,
         },
     ];
     st.grow.question = Some("What should the reader feel when they finish?".to_owned());
     st.grow.answers = vec![(String::new(), String::new()); 2];
+    // A few earlier reads, held in memory only: the person's own memory file is not read or written.
+    let today = memory::day_of(now());
+    let mut remembered = memory::Memory::default();
+    use memory::Area::{Clarity, Evidence, Grammar, LongSentences, Purpose, Structure};
+    for (ago, areas) in [
+        (50, [Structure, LongSentences, Grammar]),
+        (41, [Structure, Clarity, LongSentences]),
+        (33, [Structure, Evidence, Grammar]),
+        (12, [Clarity, Evidence, Purpose]),
+        (3, [Clarity, Structure, Evidence]),
+    ] {
+        let _ = remembered.record(today - ago, &areas);
+    }
+    let _ = remembered.keep(4, 0);
+    let _ = remembered.keep(5, 1);
+    st.memory = Some(remembered);
     // The notes were read in Balanced and Harsh is now chosen, so the pane offers to reword them.
     st.fixes_tone = Some(Tone::Balanced);
     app.ui.assistant.tone = Tone::Harsh;
@@ -1391,7 +1564,7 @@ pub fn show_samples(app: &mut WordApp) {
     let document = app.session.document_id();
     let task = Task::Instruct { instruction: "correct this".to_owned(), target: Target::Paragraph };
     let scope = Scope::Paragraph { anchor: Value::Null, focus: Value::Null };
-    app.assistant.planned = Some(Planned { request: Request { task, text }, scope, provider: Provider::Claude, test: false, document });
+    app.assistant.planned = Some(Planned { request: Request::new(task, text), scope, provider: Provider::Claude, test: false, document });
 }
 
 /// The question before sending: what will leave this computer, how much of it, and where to.
@@ -1410,10 +1583,14 @@ pub(crate) fn sending(planned: &Planned) -> String {
     if matches!(request.task, Task::Retone { .. }) {
         return fmt(tl!("This sends the coach's notes, not your writing, to {provider}: {n} words in all."), &values);
     }
-    match planned.scope {
+    let what = match planned.scope {
         Scope::Selection { .. } => fmt(tl!("This sends your selection to {provider}: {n} words in all."), &values),
         Scope::Paragraph { .. } => fmt(tl!("This sends the paragraph your cursor is in to {provider}: {n} words in all."), &values),
         Scope::Whole { .. } => fmt(tl!("This sends the whole document to {provider}: {n} words in all."), &values),
         Scope::Document => fmt(tl!("Nothing is selected, so this sends the whole document to {provider}: {n} words in all."), &values),
+    };
+    if request.history.is_empty() {
+        return what;
     }
+    format!("{what} {}", tl!("With it go counts of the kinds of problem earlier reads found, never earlier writing or notes."))
 }
