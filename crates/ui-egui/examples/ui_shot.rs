@@ -15,6 +15,9 @@
 //! (with `{"network": true}` on a line, downloading is already on) `{"demoPacks": "store"}` uses a real font store, as the desktop app does, in a new temporary
 //! folder rather than the person's, or in `"storeDir"` given on the same line (with
 //! `CRAFT_LANGUAGE_PACK_INDEX` for a local pack index).
+//! `{"protectFiles": "/abs/dir"}` holds open documents' files as the desktop app does (record in
+//! that folder), and `{"removeFile": "/abs/file"}` deletes one from outside, to show the bar that
+//! says a document's file went.
 
 use craft::automation::control::{ControlChannel, ControlRequest};
 use wordcraft_engine::Session;
@@ -94,6 +97,24 @@ fn main() {
                     println!("{p}");
                 }
                 Err(e) => eprintln!("render failed: {e}"),
+            }
+        } else if let Some(dir) = l.get("protectFiles").and_then(|v| v.as_str()) {
+            // Holds open documents' files as the desktop app does, with the record in `dir`.
+            if let Err(e) = harness.state_mut().session.enable_file_protection(std::path::Path::new(dir)) {
+                eprintln!("protectFiles: {e}");
+            }
+        } else if let Some(p) = l.get("removeFile").and_then(|v| v.as_str()) {
+            // Deletes a file from outside the app (clearing a lock first), as a drive with no
+            // flags would let happen, then gives the app a few seconds to notice.
+            #[cfg(target_os = "macos")]
+            let _ = std::process::Command::new("/usr/bin/chflags").arg("nouchg").arg(p).status();
+            if let Err(e) = std::fs::remove_file(p) {
+                eprintln!("removeFile {p}: {e}");
+            }
+            let end = std::time::Instant::now() + std::time::Duration::from_millis(2500);
+            while std::time::Instant::now() < end {
+                step(&mut harness);
+                std::thread::sleep(std::time::Duration::from_millis(16));
             }
         } else if l.get("assistantSamples").is_some() {
             // Sample answers in the Assistant pane; nothing is sent and no keychain is read.

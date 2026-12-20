@@ -157,6 +157,8 @@ impl App {
         // Jobs being sent finish first, so the spooler has them before the process exits.
         self.spool.shutdown();
         self.app.session.finish_recovery();
+        // Unlocks the open documents' files and removes their owner files.
+        self.app.session.release_file_guards();
         if let Err(e) = self.settings.lock().flush() {
             log::warn!("preferences: {e}");
         }
@@ -980,6 +982,11 @@ fn main() -> eframe::Result {
             let ctx = ctx.clone();
             if let Err(e) = app.session.enable_recovery(dir.join("recovery"), Arc::new(move || ctx.request_repaint())) {
                 log::warn!("local recovery unavailable: {e}");
+            }
+            // Open documents' files are locked (macOS) or held (Windows) against deletion, with an
+            // owner file beside each; the record of what is held lets the next start undo a crash's.
+            if let Err(e) = app.session.enable_file_protection(&dir.join("open-files")) {
+                log::warn!("open documents' files can't be protected: {e}");
             }
         }
         // Agents in the open window: while the ArtCraft Launcher's switch (Settings › AI agents)

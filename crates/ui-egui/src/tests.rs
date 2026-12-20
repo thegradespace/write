@@ -22,6 +22,9 @@ mod chrome_tests;
 mod control_tests;
 #[path = "tests/dialogs.rs"]
 mod dialogs_tests;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/file_watch.rs"]
+mod file_watch_tests;
 #[path = "tests/handwriting.rs"]
 mod handwriting_tests;
 #[path = "tests/ribbon.rs"]

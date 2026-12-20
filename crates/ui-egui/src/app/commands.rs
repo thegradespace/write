@@ -594,6 +594,8 @@ impl WordApp {
         // runs, so taking a document off the list is never undone by the re-add (#2716).
         if let Some(p) = self.session.path.as_ref().map(|p| p.to_string_lossy().to_string())
             && self.ui.recent.first() != Some(&p)
+            // An owner file (`~$…`, Word's or Write's) is never a recent document.
+            && !self.session.path.as_deref().and_then(std::path::Path::file_name).is_some_and(|n| n.to_string_lossy().starts_with("~$"))
         {
             self.ui.recent.retain(|r| *r != p);
             self.ui.recent.insert(0, p);
@@ -645,6 +647,13 @@ impl WordApp {
                 "saveAs" => {
                     self.save_as_dialog();
                 }
+                // Another program has the file open: who, and Open read-only or Open anyway. A
+                // script or an agent gets that in the command's result instead.
+                "fileInUse" if self.user_origin => {
+                    let text = |key: &str| req.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+                    dialogs::prompts::open_file_in_use(self, &text("path"), &text("by"));
+                }
+                "fileInUse" => {}
                 "exportPdf" => self.export_dialog("pdf"),
                 "exportPng" => self.export_dialog("png"),
                 "insertPicture" => self.pick_picture(),

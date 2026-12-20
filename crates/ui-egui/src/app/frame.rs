@@ -127,6 +127,8 @@ impl WordApp {
             // As tall as the bar: a failure's line under the message puts Install below the first line, and a slot of
             // the default size (one options bar high) clips it, so a press on it reached nothing.
             .top(Slot::new("languagePack").size(SlotSize::Content).visible(language_packs::bar_offer(self)), |_| None, language_packs::pack_bar)
+            // The shown document's file was deleted or moved while it was open: Save it again.
+            .top(Slot::new("fileMissing").size(SlotSize::Content).visible(file_missing_offer(self)), |_| None, file_missing_bar)
             .status(true, WordApp::status_bar_slot_version, chrome::status_bar::show)
             .body(|ui, _cx, app: &mut WordApp| {
                 if stale(app) {
@@ -250,6 +252,27 @@ fn open_in_new_tab(ctx: &egui::Context, url: String) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     ctx.open_url(egui::OpenUrl::new_tab(url));
+}
+
+/// Whether the deleted-file bar shows ([`crate::file_watch`]); never on the web, where no file is held.
+fn file_missing_offer(app: &mut WordApp) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        crate::file_watch::bar_offer(app)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = app;
+        false
+    }
+}
+
+/// The deleted-file bar's slot.
+fn file_missing_bar(ui: &mut egui::Ui, cx: &mut craft::ui::contract::BodyCx<'_>, app: &mut WordApp) {
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::file_watch::missing_bar(ui, cx, app);
+    #[cfg(target_arch = "wasm32")]
+    let _ = (ui, cx, app);
 }
 
 #[cfg(test)]

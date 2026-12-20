@@ -160,6 +160,50 @@ pub(crate) fn open_discard_recovery(app: &mut WordApp, id: &str, name: &str) -> 
     open_with(app, None, Keyed::new("discardRecovery", prompt), DialogHooks { prepare: None, settle: settle_discard })
 }
 
+/// Says who has the file at `path` open (another program's owner file names `by`, perhaps
+/// nobody) and offers Open Read-Only, Open Anyway or Cancel; the answer opens it again with
+/// `file.open`'s `inUse`.
+pub(crate) fn open_file_in_use(app: &mut WordApp, path: &str, by: &str) -> DialogId {
+    let name = std::path::Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().to_string());
+    let message = if by.is_empty() {
+        crate::i18n::fmt(tl!("{name} is open in another program."), &[("name", &name)])
+    } else {
+        crate::i18n::fmt(tl!("{name} is open by {user}."), &[("name", &name), ("user", by)])
+    };
+    let prompt = StandardPrompt::custom(message)
+        .title(tl!("File in use"))
+        .paragraph(tl!(
+            "Open it read-only and save your changes as another file, or open it anyway: then whichever of you saves last replaces the other's changes."
+        ))
+        .button(PromptChoice::Proceed, tl!("Open Read-Only"))
+        .button(PromptChoice::Alternate, tl!("Open Anyway"))
+        .button(PromptChoice::Cancel, tl!("Cancel"))
+        .instance(path.to_owned())
+        .tag(path.to_owned());
+    open_with(app, None, Keyed::new("fileInUse", prompt), DialogHooks { prepare: None, settle: settle_in_use })
+}
+
+/// Opens the file as the in-use prompt's answer says; the path is the prompt's tag.
+fn settle_in_use(app: &mut WordApp, _ctx: &egui::Context, id: DialogId) -> Settle {
+    let Some(result) = app.dialog_host.take_by_id::<Keyed<StandardPrompt>>(id) else {
+        return Settle::Keep;
+    };
+    if let DialogResult::Ok(mut answer) = result
+        && let Some(path) = answer.take_tag::<String>()
+    {
+        let in_use = match answer.choice {
+            PromptChoice::Proceed => "readOnly",
+            PromptChoice::Alternate => "anyway",
+            _ => return Settle::Done,
+        };
+        match app.execute_held_back("file.open", json!({"path": path, "inUse": in_use})) {
+            Ok(_) => app.ui.backstage = false,
+            Err(e) => app.status(e),
+        }
+    }
+    Settle::Done
+}
+
 /// The open discard-recovery prompt, for `ui.recoveryDiscard {answer}` to answer through the host.
 pub(crate) fn pending_discard_recovery(app: &WordApp) -> Option<DialogId> {
     // PLAN: assumed `OpenDialog { id: DialogId, key: Option<String> }` (`open_dialogs()`).

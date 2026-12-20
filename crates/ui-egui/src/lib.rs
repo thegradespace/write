@@ -48,6 +48,8 @@ pub mod dialogs;
 pub mod documents;
 pub mod equation_tab;
 pub mod file_dialogs;
+#[cfg(not(target_arch = "wasm32"))]
+mod file_watch;
 pub mod font_download;
 pub mod format_shape;
 pub mod i18n;

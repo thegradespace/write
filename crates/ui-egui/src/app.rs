@@ -421,6 +421,9 @@ impl WordApp {
         if let Some(wait) = self.session.recovery_wait() {
             ctx.request_repaint_after(wait);
         }
+        // The open documents' files: held, and watched in case they go anyway.
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::file_watch::tick(self, ctx);
         self.report_dirty();
         self.save_prefs_step(ctx);
     }
