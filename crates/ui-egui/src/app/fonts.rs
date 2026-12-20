@@ -33,7 +33,7 @@ pub(crate) fn ui_fonts_with_optional_faces(lang: Lang, faces: &[EmbeddedFace]) -
     // The family the dialogs draw symbols in: the maths face first, so Inter's look-alike letters (its ϝ is an F)
     // don't stand in for a symbol. Without the face (the web build) it is the interface chain as it is.
     let math = Family::named(MATH).script("Zmth");
-    let fonts = UiFonts::new(&I18nScripts).craft_faces(&own_inter()).craft_faces(faces).family(math);
+    let fonts = brand(UiFonts::new(&I18nScripts)).craft_faces(&own_inter()).craft_faces(faces).family(math);
     #[cfg(not(target_arch = "wasm32"))]
     let fonts = fonts.craft_faces(&[math_face()]);
     let fonts = fonts.languages(&codes).ui_language(lang.code());
@@ -44,6 +44,33 @@ pub(crate) fn ui_fonts_with_optional_faces(lang: Lang, faces: &[EmbeddedFace]) -
     #[cfg(not(target_arch = "wasm32"))]
     let fonts = fonts.on_demand(Arc::new(SystemCandidates));
     fonts
+}
+
+/// The family Gradespace headings draw in: Jost SemiBold, then the semibold chain.
+pub(crate) const HEADING: &str = "heading";
+
+/// The Gradespace interface faces (SIL Open Font License, `assets/fonts/brand/OFL-*.txt`): Figtree for
+/// interface text and its semibold roles, Jost for page titles ([`display`]). Figtree draws Latin only, so
+/// the app's faces claim Latin and Cyrillic and Greek come from Inter behind it.
+fn brand(fonts: UiFonts<'static>) -> UiFonts<'static> {
+    use craft::ui::fonts::FontRef;
+    let data = |bytes: &'static [u8]| egui::FontData::from_static(bytes);
+    fonts
+        .app_face("Figtree Regular", data(include_bytes!("../../../../assets/fonts/brand/Figtree-Regular.ttf")), &[FontRef::proportional(), FontRef::signature()])
+        .app_face("Figtree SemiBold", data(include_bytes!("../../../../assets/fonts/brand/Figtree-SemiBold.ttf")), &[FontRef::named(craft::ui::fonts::SEMIBOLD)])
+        .app_face("Jost SemiBold", data(include_bytes!("../../../../assets/fonts/brand/Jost-SemiBold.ttf")), &[FontRef::named(HEADING)])
+        .app_scripts(&["Latn"])
+        .family(Family::named(craft::ui::fonts::SEMIBOLD).weight(600))
+        .family(Family::named(HEADING).weight(600))
+}
+
+/// A page title in the display role's size, drawn in Jost ([`HEADING`]).
+pub(crate) fn display(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let env = craft::ui::runtime::env::Env::of(ui);
+    let size = env.tokens.typography.get(craft::ui::style::TypeRole::Display).size;
+    // The theme's text colour, as the framework's own text uses; egui's visuals don't follow the theme.
+    let ink = craft::ui::style::rgba_color(env.tokens.color.text.normal);
+    ui.label(egui::RichText::new(text).font(egui::FontId::new(size, egui::FontFamily::Name(HEADING.into()))).color(ink))
 }
 
 /// WordCraft's own Inter Regular and SemiBold, from the bytes the document fonts embed. The suite's interface face is

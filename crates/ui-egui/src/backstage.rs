@@ -124,7 +124,7 @@ fn label(text: &str) -> Label {
 fn heading(ui: &mut Ui, text: &str) {
     // Production's page title is large (26 pt semibold), well above its 15 pt section headings: the one role above
     // the section headings' is the display role.
-    let _ = Text::new(label(text)).role(TypeRole::Display).show(ui);
+    let _ = crate::app::fonts::display(ui, tl!(text));
 }
 
 /// A section heading inside a page, a step under the page's title: production's 15 pt semibold, the heading role.

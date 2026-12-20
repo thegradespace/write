@@ -355,7 +355,7 @@ fn body<H: CardsHost + ?Sized>(ui: &mut Ui, host: &mut H, state: &mut Preference
             .layout(Layout::top_down(if look.rtl { Align::Max } else { Align::Min })),
     );
     col.spacing_mut().item_spacing.y = env.tokens.space.gap.tight;
-    Text::new(tl!("Options")).role(TypeRole::Display).show(&mut col);
+    crate::app::fonts::display(&mut col, tl!("Options"));
     col.add_space(env.tokens.space.gap.section);
     TextField::search(words.search_label.clone(), Bind::bound(&mut state.search))
         .keeps_on_escape()

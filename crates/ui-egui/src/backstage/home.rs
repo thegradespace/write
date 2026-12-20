@@ -253,7 +253,7 @@ pub(super) fn home(ui: &mut Ui, app: &mut WordApp) {
     let edited = recent.first().and_then(|file| Some(env.relative_age(now?.saturating_sub(file.opened?).max(0).unsigned_abs(), AgeStyle::Long)));
     let (open_last, write_by_hand) = (Cell::new(false), Cell::new(false));
     let _ = Stack::new().fill_width().gap(Gap::PageSection).show(ui, |ui, _| {
-        let _ = Text::new(label(greeting)).role(TypeRole::Display).show(ui);
+        let _ = crate::app::fonts::display(ui, tl!(greeting));
         if let Some(error) = app.backstage_state.open_error.clone() {
             error_line(ui, &error);
         }
