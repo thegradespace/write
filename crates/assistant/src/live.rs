@@ -139,6 +139,9 @@ fn openai(key: &Secret, prompt: &Prompt) -> Result<String, Error> {
         .timeout_recv_response(Some(std::time::Duration::from_secs(300)))
         .timeout_recv_body(Some(std::time::Duration::from_secs(300)))
         .http_status_as_error(false)
+        // The operating system's own certificate store: ureq is built without bundled roots, and
+        // without this setting it refuses to connect at all.
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
         .build()
         .into();
     let body = serde_json::json!({
@@ -181,4 +184,18 @@ pub(crate) fn openai_text(value: &serde_json::Value) -> Result<String, Error> {
         return Err(Error::CutOff);
     }
     choice.pointer("/message/content").and_then(serde_json::Value::as_str).map(str::to_owned).ok_or_else(|| Error::BadReply("no text".to_owned()))
+}
+
+#[cfg(test)]
+mod network {
+    use super::*;
+
+    /// Reaches OpenAI over TLS with a made-up key: the answer must be the service refusing the
+    /// key, not a failure to connect. Free; needs the network, so it is ignored by default.
+    #[test]
+    #[ignore = "needs the network"]
+    fn openai_is_reached_over_tls() {
+        let prompt = Prompt { system: String::new(), user: "hi".into(), effort: Effort::Low };
+        assert_eq!(openai(&Secret::new("sk-not-a-real-key-000000000000"), &prompt), Err(Error::Unauthorised));
+    }
 }
