@@ -421,3 +421,37 @@ fn clicking_the_font_arrow_toggles_dropdown_and_field_click_keeps_it_open() {
     h.run_steps(2);
     assert!(h.query_by_label("All Fonts").is_none(), "dropdown closes on arrow click toggle");
 }
+
+/// Gradespace Write: a saved handwriting heads the font box under My handwriting, by the name it
+/// was saved with, above the recent and all fonts; picking it there sets the selection's font.
+#[test]
+fn a_saved_handwriting_heads_the_font_list_by_its_name() {
+    let catalog = fixed_catalog();
+    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Sample")), Services::default());
+    app.ui.language = "en".into();
+    app.font_catalog = Some(Arc::clone(&catalog));
+    app.handwriting_in_font_box = true;
+    let saved = app.run("handwriting.addSample", json!({})).unwrap();
+    let family = saved["families"][0].as_str().expect("the sample has fonts").to_owned();
+    app.run("edit.selectAll", json!({})).ok();
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_eframe(|_| app);
+    h.run_steps(4);
+    let box_rect = h.get_by_role_and_label(Role::ComboBox, "Font").rect();
+    open_ribbon_font_box(&mut h);
+    let heading = h.query_by_label("My handwriting").map(|n| n.rect().min.y);
+    let all = h.query_by_label("All Fonts").map(|n| n.rect().min.y);
+    let row = listed_families(&h, box_rect).into_iter().find(|(l, _)| *l == family);
+    let heading = heading.expect("the list has a My handwriting group");
+    let (_, row_y) = row.unwrap_or_else(|| panic!("{family} is listed"));
+    assert!(heading < row_y && all.is_none_or(|a| row_y < a), "{family} sits under My handwriting, above All Fonts");
+    let at = h.query_all_by_role(Role::TreeItem).find(|n| n.accesskit_node().label().as_deref() == Some(family.as_str())).map(|n| n.rect().center());
+    let at = at.expect("the row is there to click");
+    h.event(egui::Event::PointerMoved(at));
+    h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+    h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+    h.run_steps(4);
+    assert_eq!(h.state().ui.font_picker.recent.first(), Some(&family), "the pick is remembered as recent");
+    let font = current_font(&mut h);
+    h.state_mut().run("handwriting.remove", json!({"id": saved["id"]})).unwrap();
+    assert_eq!(font.as_deref(), Some(family.as_str()), "the pick sets the font");
+}

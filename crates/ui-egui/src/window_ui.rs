@@ -162,6 +162,8 @@ impl WordApp {
             font_generation: _,
             #[cfg(test)]
                 font_catalog: _,
+            #[cfg(test)]
+                handwriting_in_font_box: _,
             updates_rt: _,
             font_notice_seen: _,
             font_notices: _,

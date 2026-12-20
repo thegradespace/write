@@ -148,6 +148,8 @@ impl WordApp {
             font_generation: wordcraft_fonts::FontDb::global().generation(),
             #[cfg(test)]
             font_catalog: None,
+            #[cfg(test)]
+            handwriting_in_font_box: false,
             recovery_seen: false,
             no_document: None,
             parked: Default::default(),
@@ -361,6 +363,7 @@ impl WordApp {
         }
         updates_ui::tick(self, ctx);
         crate::language_packs::tick(self);
+        crate::widgets::font_box::sync_catalog_with_user_fonts(ctx);
         // PDFs and prints show a page reference or a REF to a missing bookmark in the
         // interface's language, as Word prints them in its own.
         wordcraft_engine::set_bookmark_error(i18n::tr(lang, "Error! Bookmark not defined."));
