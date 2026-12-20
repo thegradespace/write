@@ -1,19 +1,20 @@
 use std::sync::LazyLock;
 
-use craft::ui::choice::{Checkbox, Radio, RadioGroup};
-use craft::ui::contract::{Bind, FieldLayout, Props as _, Show as _, ShowContainer as _, SideLabel};
-use craft::ui::dialog::{DialogId, DialogResult, DialogStack, FieldRefusal, StackDialog, dialog_id};
-use craft::ui::layout_components::Stack;
-use craft::ui::patterns::form_dialogs::{
-    ActionEnabled, FormCx, ListManager, ListManagerAction, ListManagerChoice, ListManagerEntry, ListManagerWords,
-};
+use craft::ui::buttons::Button;
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::dialog::{Dialog, DialogId, DialogResult, DialogStack, FieldRefusal, StackDialog, dialog_id};
+use craft::ui::patterns::form_dialogs::FormCx;
 use craft::ui::pickers::{IconPicker, IconPickerGroup, IconPickerGroups, IconPickerItem};
 use craft::ui::primitives::{Glyph, IconSpec};
-use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::env::Label;
+use craft::ui::sections::{DialogRole, FooterButton};
+use craft::ui::text::TextField;
 use serde::{Deserialize, Serialize};
 use wordcraft_render::icon_lib::{self, Category};
 
-use super::host::{Asks, DialogHooks, Settle, WordForm, captioned, open_form, open_with};
+use super::host::{Asks, DialogHooks, Settle, WordForm, open_form, open_with};
+use super::look;
 use super::{Value, WordApp};
 use egui::Ui;
 use serde_json::json;
@@ -41,10 +42,17 @@ pub(super) fn bookmark_names(doc: &wordcraft_doc::Document, by_location: bool, h
     names
 }
 
-/// Insert › Bookmark as Word lays it out: the name box over the list, Add / Delete / Go To beside
-/// them, Sort by and Hidden bookmarks below. Add closes the dialog; Delete and Go To leave it open,
-/// and once a bookmark is deleted Cancel reads Close. The list names come from the session each
-/// pass (`prepare`); the dialog keeps only the user's choices.
+/// What Delete or Go To asked for in the last pass, run by `settle`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BookmarkAction {
+    Delete(String),
+    GoTo(String),
+}
+
+/// Insert › Bookmark in the dialogs' card look: the name, Sort by and Hidden in a card of form rows, the bookmarks in a
+/// list card under it, Delete and Go to at the start of the footer, Cancel and Add at its end. Add closes the dialog;
+/// Delete and Go to leave it open, and once a bookmark is deleted Cancel reads Close. The list names come from the
+/// session each pass (`prepare`); the dialog keeps only the user's choices.
 pub(crate) struct BookmarkDialog {
     /// The name box's text: it opens on the bookmark around the caret, and an outside OK (`confirm`) adds it.
     name: String,
@@ -53,20 +61,8 @@ pub(crate) struct BookmarkDialog {
     /// The names listed, refreshed from the session before every pass.
     names: Vec<String>,
     deleted: bool,
-    /// A Delete or Go To pressed in the last pass, run by `settle`.
-    pending: Option<ListManagerChoice>,
-}
-
-impl BookmarkDialog {
-    fn actions(words: &ListManagerWords) -> Vec<ListManagerAction> {
-        let add = ListManagerAction::new("add", Label::from(tl!("Add")), ActionEnabled::OnValidName);
-        let delete = ListManagerAction::delete(words).keeps_open();
-        // `ActionEnabled::OnEntry` is non-exhaustive outside the framework, so Go To starts from Edit's enabling.
-        let mut go_to = ListManagerAction::edit(words).keeps_open();
-        go_to.id = "goTo".into();
-        go_to.label = Label::from(tl!("Go To"));
-        vec![add, delete, go_to]
-    }
+    /// A Delete or Go to pressed in the last pass, run by `settle`.
+    pending: Option<BookmarkAction>,
 }
 
 impl StackDialog for BookmarkDialog {
@@ -105,44 +101,73 @@ impl StackDialog for BookmarkDialog {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
-        let words = Env::of(ui).words::<ListManagerWords>();
-        let entries: Vec<ListManagerEntry> = self.names.iter().map(|n| ListManagerEntry::new(n.clone(), n.clone())).collect();
-        let (by_location, hidden, name) = (&mut self.by_location, &mut self.hidden, &mut self.name);
-        let mut list = ListManager::new(Label::from(tl!("Bookmark")), Label::from(tl!("Bookmark name:")), entries, Self::actions(&words))
-            .empty(Label::from(tl!("The document has no bookmarks yet.")))
-            .framed(true)
-            .cancel_last(true)
-            .name_box(Bind::bound(name))
-            .name_check(|n| wordcraft_engine::cmd::insert::bookmark_name_ok(n.trim()))
-            .under_list(move |ui| {
-                captioned(ui, Label::from(tl!("Sort by:")), |name, ui| {
-                    RadioGroup::new(name, Bind::bound(&mut *by_location)).show(ui, |ui, _| {
-                        Stack::new().show(ui, |ui, cx| {
-                            for (at, (value, label)) in [(false, "Name"), (true, "Location")].into_iter().enumerate() {
-                                let side = SideLabel::new().layout(FieldLayout::After);
-                                cx.labelled(ui, at, Label::from(tl!(label)), side, Radio::new(value));
-                            }
-                        });
-                    })
+        let typed = self.name.trim().to_owned();
+        let can_add = wordcraft_engine::cmd::insert::bookmark_name_ok(&typed);
+        let listed = self.names.contains(&typed);
+        let cancel = if self.deleted { tl!("Close") } else { tl!("Cancel") };
+        let buttons = [
+            FooterButton::new(Label::from(tl!("Add")), DialogRole::Accept).enabled(can_add),
+            FooterButton::new(Label::from(cancel), DialogRole::Cancel),
+        ];
+        let pressed = std::cell::Cell::new(None::<usize>);
+        let (by_location, hidden, name, names) = (&mut self.by_location, &mut self.hidden, &mut self.name, &self.names);
+        let shown = look::shape(Dialog::new(Label::from(tl!("Bookmark"))))
+            .buttons(buttons)
+            .close_on_enter(true)
+            .footer(|ui, _| {
+                look::note_footer(ui);
+                for (at, label) in [tl!("Delete"), tl!("Go to")].into_iter().enumerate() {
+                    if Button::new(Label::from(label)).enabled(listed).id_salt(("bookmark-action", at)).show(ui).clicked() {
+                        pressed.set(Some(at));
+                    }
+                }
+            })
+            .show(ui, |ui, _| {
+                look::footer_band(ui);
+                look::purpose(ui, Label::from(tl!("Name a place to jump back to.")));
+                look::card(ui, "bookmark-form", |card| {
+                    card.field(Label::from(tl!("Name")), |label, ui| {
+                        TextField::new(label, Bind::bound(&mut *name)).sizing(Sizing::FillWidth).show(ui);
+                    });
+                    card.field(Label::from(tl!("Sort by")), |_, ui| {
+                        let labels = [Label::from(tl!("Name")), Label::from(tl!("Location"))];
+                        if let Some(at) = look::segments(ui, "bookmark-sort", &labels, usize::from(*by_location), false) {
+                            *by_location = at == 1;
+                        }
+                    });
+                    card.field(Label::from(tl!("Hidden")), |_, ui| {
+                        Checkbox::new(Bind::bound(&mut *hidden)).label(Label::from(tl!("Show hidden bookmarks"))).show(ui);
+                    });
                 });
-                Checkbox::new(Bind::bound(&mut *hidden)).label(Label::from(tl!("Hidden bookmarks"))).show(ui);
+                look::gap(ui);
+                let rows: Vec<look::ListRow<'_>> = names.iter().map(|n| look::ListRow { key: n.as_str(), cells: vec![n.as_str()] }).collect();
+                let how = look::ListLook {
+                    columns: &[(tl!("Bookmarks"), 1.0)],
+                    symbols: false,
+                    max_rows: 6,
+                    selectable: true,
+                    empty: tl!("The document has no bookmarks yet."),
+                };
+                let current = name.trim().to_owned();
+                if let Some(picked) = look::list(ui, "bookmark-list", &how, &rows, Some(current.as_str())) {
+                    *name = picked;
+                }
             });
-        if self.deleted {
-            list = list.cancel_label(Label::from(tl!("Close")));
+        if let Some(closed) = shown.output.closed {
+            let added = matches!(closed, craft::ui::runtime::overlay::CloseReason::Enter | craft::ui::runtime::overlay::CloseReason::Activated);
+            return Some(DialogResult::Ok(added.then_some(typed).filter(|_| can_add)));
         }
-        let out = list.show(ui);
-        if out.closed.is_some() {
-            return Some(DialogResult::Ok(out.choice.map(|choice| choice.name)));
-        }
-        if let Some(choice) = out.choice {
-            self.pending = Some(choice);
+        match pressed.get() {
+            Some(0) => self.pending = Some(BookmarkAction::Delete(typed)),
+            Some(_) => self.pending = Some(BookmarkAction::GoTo(typed)),
+            None => {}
         }
         None
     }
 }
 
 /// Runs what the dialog's last pass chose. Add arrives as the dialog's result because the dialog
-/// closes with it; Delete and Go To are read from the open dialog.
+/// closes with it; Delete and Go to are read from the open dialog.
 fn settle_bookmark(app: &mut WordApp, _ctx: &egui::Context, id: DialogId) -> Settle {
     let Some(dialog) = app.dialog_host.get_mut_by_id::<BookmarkDialog>(id) else {
         if let Some(DialogResult::Ok(Some(name))) = app.dialog_host.take_by_id::<BookmarkDialog>(id) {
@@ -150,12 +175,12 @@ fn settle_bookmark(app: &mut WordApp, _ctx: &egui::Context, id: DialogId) -> Set
         }
         return Settle::Done;
     };
-    let Some(choice) = dialog.pending.take() else {
+    let Some(action) = dialog.pending.take() else {
         return Settle::Keep;
     };
-    match choice.action.as_str() {
-        "delete" => {
-            if app.run("insert.deleteBookmark", json!({"name": choice.name})).is_ok()
+    match action {
+        BookmarkAction::Delete(name) => {
+            if app.run("insert.deleteBookmark", json!({"name": name})).is_ok()
                 && let Some(dialog) = app.dialog_host.get_mut_by_id::<BookmarkDialog>(id)
             {
                 dialog.deleted = true;
@@ -163,10 +188,9 @@ fn settle_bookmark(app: &mut WordApp, _ctx: &egui::Context, id: DialogId) -> Set
                 dialog.name.clear();
             }
         }
-        "goTo" => {
-            let _ = app.run("edit.goto", json!({"bookmark": choice.name}));
+        BookmarkAction::GoTo(name) => {
+            let _ = app.run("edit.goto", json!({"bookmark": name}));
         }
-        _ => {}
     }
     Settle::Keep
 }
@@ -254,6 +278,10 @@ impl WordForm for IconsForm {
 
     fn title(&self) -> Label {
         Label::from(tl!("Icons"))
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Insert a simple icon as a picture.")))
     }
 
     fn ok_label(&self) -> Option<Label> {

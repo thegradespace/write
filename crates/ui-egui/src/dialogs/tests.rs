@@ -274,7 +274,7 @@ fn the_bookmark_dialog_goes_to_and_deletes_bookmarks() {
 
     h.get_by_label("Zulu").click();
     h.run_steps(3);
-    press(&mut h, "Go To");
+    press(&mut h, "Go to");
     assert_eq!(h.state().session.selected_text(), "beta");
     assert!(is_open(h.state(), "bookmark"), "Go To leaves the dialog open");
     h.get_by_label("Zulu").click();
@@ -297,7 +297,7 @@ fn the_bookmark_dialog_goes_to_and_deletes_bookmarks() {
     assert_eq!(h.state().session.doc.bookmarks().len(), 3, "one undo step");
     // Add inserts the typed name at the selection.
     open_named(&mut h, "bookmark", json!({}));
-    set_text_field(&mut h, "Bookmark name:", "Fresh");
+    set_text_field(&mut h, "Name", "Fresh");
     press(&mut h, "Add");
     assert!(h.state().session.doc.bookmarks().iter().any(|(n, _)| n == "Fresh"), "Add inserts the typed bookmark");
 }

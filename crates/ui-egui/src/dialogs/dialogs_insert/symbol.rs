@@ -14,7 +14,6 @@ use craft::ui::patterns::form_dialogs::{FormCx, FormDialog};
 use craft::ui::primitives::ContentPainterCx;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::table::Table;
-use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use craft::ui::text::TextField;
 use craft::ui::tile_grid::{CaptionPlace, Tile, TileGrid};
 use egui::Ui;
@@ -464,13 +463,18 @@ impl StackDialog for SymbolDialog {
             let _ = held.finish();
         }
         let before = settings.clone();
-        let mut dialog = FormDialog::new(word("Symbol"), Bind::bound(&mut *form));
+        let mut dialog = FormDialog::new(word("Symbol"), Bind::bound(&mut *form))
+            .shaped(crate::dialogs::look::shape)
+            .footer_extra(|ui| crate::dialogs::look::note_footer(ui));
         dialog = if picking {
             dialog.ok_label(word("OK"))
         } else {
             dialog.ok_label(word("Insert")).cancel_label(word("Close")).accept_stays_open(true).held(&mut *held)
         };
-        let out = dialog.show(ui, |ui, cx, form| symbol_body(ui, cx, form, catalog.as_ref(), settings, picking));
+        let out = dialog.show(ui, |ui, cx, form| {
+            crate::dialogs::look::footer_band(ui);
+            symbol_body(ui, cx, form, catalog.as_ref(), settings, picking)
+        });
         *settings_changed |= *settings != before;
         if picking {
             let pick = |form: &SymbolForm| form.selected.map(|ch| SymbolPick { ch, font: form.font.clone() });
@@ -501,18 +505,10 @@ fn symbol_body(
             // A bullet is one character in a font: the Special Characters tab has nothing for it.
             form.tab = 0;
         } else {
-            let pages = [0u8, 1u8];
-            let out = TabStrip::new(word("Symbol pages")).kind(TabKind::Text).shown(form.tab).natural_height(true).show_items(
-                ui,
-                &keyed(&pages, |t: &u8| *t),
-                &mut |t, _| Tab::new(word(if *t == 0 { "Symbols" } else { "Special Characters" })),
-            );
-            for event in out.response.events {
-                if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
-                    && let Some(t) = keys.last()
-                {
-                    form.tab = *t;
-                }
+            let labels = [word("Symbols"), word("Special characters")];
+            let mut shown = usize::from(form.tab.min(1));
+            if crate::dialogs::look::tabs(ui, &labels, &mut shown) {
+                form.tab = shown as u8;
             }
         }
         let activated = if form.tab == 1 { special_table(ui, form) } else { symbol_page(ui, form, catalog, settings) };

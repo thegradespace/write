@@ -2,9 +2,7 @@
 //! (`para.tabs`; `para.borders`, `para.shading`, `format.set`, `format.shading`,
 //! `design.pageBorders`) as one undo step, so agents get the same result without the dialog.
 
-use std::borrow::Cow;
-
-use craft::behavior::{Mixed, SelectionChange, keyed};
+use craft::behavior::Mixed;
 use craft::color_ui::ui::ColorPickerTab;
 use craft::pages::ui::table::{BorderEdges, EdgeKey, EdgeLook, EdgePicker, EdgeSize, SampleArea};
 use craft::text::ui::DocUnit;
@@ -12,9 +10,7 @@ use craft::text::ui::ruler::{TabAlign as UiAlign, TabLeader as UiLeader, TabStop
 use craft::text::ui::tabs_dialog::{MAX_STOPS, TabStopsDialog, TabStopsResult};
 use craft::theme::Srgba;
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
-use craft::ui::contract::{
-    Bind, CollectionEvent, Entry, FieldLabelRole, FieldLayout, Props as _, Show as _, ShowCollection as _, ShowContainer as _, SideLabel,
-};
+use craft::ui::contract::{Bind, Entry, FieldLabelRole, FieldLayout, Props as _, Show as _, ShowContainer as _, SideLabel};
 use craft::ui::dialog::DialogId;
 use craft::ui::display::Text;
 use craft::ui::form::Field;
@@ -22,7 +18,6 @@ use craft::ui::layout_components::{Row, Stack};
 use craft::ui::patterns::form_dialogs::FormCx;
 use craft::ui::pickers::Select;
 use craft::ui::runtime::env::Label;
-use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use egui::Ui;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -479,17 +474,10 @@ impl BordersForm {
     }
 
     fn tab_strip(&mut self, ui: &mut Ui) {
-        let tabs = [(0u8, tl!("Borders").to_string()), (1, tl!("Page Border").to_string()), (2, tl!("Shading").to_string())];
-        let source = keyed(&tabs[..], |tab: &(u8, String)| tab.0).with_text(|tab| Cow::Borrowed(tab.1.as_str()));
-        let strip = TabStrip::new(word(tl!("Borders and Shading"))).kind(TabKind::Text).shown(self.tab).natural_height(true);
-        let out = strip
-            .show_items(ui, &source, &mut |key, _| Tab::new(tabs.iter().find(|tab| tab.0 == *key).map_or_else(String::new, |tab| tab.1.clone())));
-        for event in out.response.events {
-            if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
-                && let Some(chosen) = keys.last()
-            {
-                self.tab = *chosen;
-            }
+        let labels = [word(tl!("Borders")), word(tl!("Page border")), word(tl!("Shading"))];
+        let mut shown = usize::from(self.tab.min(2));
+        if super::look::tabs(ui, &labels, &mut shown) {
+            self.tab = shown as u8;
         }
     }
 
@@ -557,6 +545,10 @@ impl WordForm for BordersForm {
 
     fn title(&self) -> Label {
         word(tl!("Borders and Shading"))
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Add lines around text or pages, and shade behind them.")))
     }
 
     // PLAN: assumed `WordForm::prepare(&mut self, &WordApp)` and `Palette::of(app)` (dialogs-w13 S-L283, ribbon-w11 S-L284)

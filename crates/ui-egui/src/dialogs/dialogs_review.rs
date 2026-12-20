@@ -4,23 +4,20 @@
 //! `tools.autocorrect`), so scripts and agents get the same result without them. The Restrict
 //! Editing pane lives in `restrict_pane`.
 
-use craft::behavior::{ColumnKey, ColumnWidth, SelectionChange, keyed};
 use craft::host::{PickId, PickRequest};
 use craft::theme::variant::Tone;
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
-use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, clicked};
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing, clicked};
 use craft::ui::dialog::DialogId;
 use craft::ui::display::Text;
 use craft::ui::form::Field;
 use craft::ui::layout_components::{Row, Stack};
-use craft::ui::list::ListRow;
 use craft::ui::notices::{Notice, NoticeLayout};
 use craft::ui::patterns::form_dialogs::{FormCx, PathRow};
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::sections::GroupBox;
-use craft::ui::table::Table;
-use craft::ui::tabs::{Tab, TabKind, TabStrip};
+use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use egui::Ui;
 use serde::{Deserialize, Serialize};
@@ -29,6 +26,7 @@ use wordcraft_engine::cmd::tools::AutoCorrectPrefs;
 
 use crate::WordApp;
 use crate::dialogs::host::{Asks, DialogHooks, Filed, FormHost, Settle, WordForm, open_form, open_form_with};
+use crate::dialogs::look;
 
 /// The dialog `ui.dialog` opens by `name`: `compare`, `combine` or `autoCorrect` (its `tab`
 /// parameter picks the page). Other names open nothing here.
@@ -166,6 +164,14 @@ impl WordForm for CompareForm {
 
     fn title(&self) -> Label {
         Label::from(if self.combine { tl!("Combine Documents").to_string() } else { tl!("Compare Documents").to_string() })
+    }
+
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(if self.combine {
+            tl!("Merge the changes from two versions into one document.")
+        } else {
+            tl!("See what changed between two versions of a document.")
+        }))
     }
 
     fn body(&mut self, ui: &mut Ui, cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
@@ -438,78 +444,82 @@ fn settle_lists(app: &mut WordApp, _ctx: &egui::Context, id: DialogId) -> Settle
     Settle::Keep
 }
 
-const REPLACE: ColumnKey = ColumnKey::new("replace");
-const WITH: ColumnKey = ColumnKey::new("with");
-const TABS: [u8; 3] = [0, 1, 2];
-
-fn tab_name(tab: u8) -> Label {
-    match tab {
-        0 => Label::from(tl!("AutoCorrect").to_string()),
-        1 => Label::from(tl!("AutoFormat As You Type").to_string()),
-        _ => Label::from(tl!("Math AutoCorrect").to_string()),
-    }
+fn tab_names() -> [Label; 3] {
+    [
+        Label::from(tl!("AutoCorrect").to_string()),
+        Label::from(tl!("AutoFormat as you type").to_string()),
+        Label::from(tl!("Math AutoCorrect").to_string()),
+    ]
 }
 
-/// A table of `(first, second)` rows keyed by the first column; the key of the row the user
-/// picked this pass. `second` adds the With column.
-fn list_table(ui: &mut Ui, name: &str, rows: &[(String, String)], second: bool, selectable: bool) -> Option<String> {
-    let mut columns = vec![ColumnSpec::new(REPLACE, Label::from(name.to_string()), ColumnWidth::Controls(12.0))];
-    if second {
-        columns.push(ColumnSpec::new(WITH, Label::from(tl!("With:").to_string()), ColumnWidth::Content));
-    }
-    let source = keyed(rows, |r: &(String, String)| r.0.clone());
-    let out = Table::<String>::new(Label::from(name.to_string()), columns)
-        .select(if selectable { SelectMode::Single } else { SelectMode::None })
-        .striped(true)
-        // The dialog's body scrolls, so the table caps its rows and scrolls the rest itself.
-        .max_rows(8)
-        .empty(Label::from(tl!("(none)").to_string()))
-        .show_items(ui, &source, &mut |key, icx| {
-            let with = rows.iter().find(|r| r.0 == *key).map(|r| r.1.clone()).unwrap_or_default();
-            let row = ListRow::new(key.clone()).cells(icx.cells());
-            if second { row.cell(WITH, with) } else { row }
-        });
-    let mut picked = None;
-    for event in out.events {
-        if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
-            && let Some(key) = keys.into_iter().last()
-        {
-            picked = Some(key);
+/// A card of check boxes, one a row.
+fn checks(ui: &mut Ui, salt: &str, boxes: &mut [(&mut bool, &str)]) {
+    look::card(ui, salt, |card| {
+        for (value, label) in boxes.iter_mut() {
+            card.row(|ui| {
+                Checkbox::new(Bind::bound(&mut **value)).label(Label::from((*label).to_string())).show(ui);
+            });
         }
-    }
-    picked
+    });
+}
+
+/// A heading over the card that follows.
+fn heading(ui: &mut Ui, text: &str) {
+    ui.add_space(2.0);
+    Text::new(Label::from(text.to_string())).role(TypeRole::BodyStrong).show(ui);
+    ui.add_space(4.0);
+}
+
+/// A list of `(first, second)` rows keyed by the first column, in a card with the column headings; the key of the row
+/// the user picked this pass.
+fn list_table(ui: &mut Ui, salt: &str, columns: &[(&str, f32)], rows: &[(String, String)], selected: Option<&str>, typed: bool) -> Option<String> {
+    let shown: Vec<look::ListRow<'_>> = rows
+        .iter()
+        .map(|(a, b)| look::ListRow { key: a.as_str(), cells: if columns.len() > 1 { vec![a.as_str(), b.as_str()] } else { vec![a.as_str()] } })
+        .collect();
+    // A list of typed names (Math AutoCorrect's) shows them in the monospace face and is for reading only.
+    let how = look::ListLook { columns, symbols: typed, max_rows: 8, selectable: !typed, empty: tl!("(none)") };
+    look::list(ui, salt, &how, &shown, selected)
 }
 
 impl AutoCorrectForm {
     /// The AutoCorrect page: capitalisation and replacement switches, the Exceptions editor and the
-    /// Replace / With list.
+    /// Replace / With list. Add and Delete for the list stand in the footer.
     fn autocorrect_tab(&mut self, ui: &mut Ui) {
-        Checkbox::new(Bind::bound(&mut self.options.two_initial_caps)).label(Label::from(tl!("Correct TWo INitial CApitals").to_string())).show(ui);
-        Checkbox::new(Bind::bound(&mut self.options.cap_sentences))
-            .label(Label::from(tl!("Capitalize first letter of sentences").to_string()))
-            .show(ui);
+        let o = &mut self.options;
+        checks(
+            ui,
+            "ac-caps",
+            &mut [
+                (&mut o.two_initial_caps, tl!("Correct TWo INitial CApitals")),
+                (&mut o.cap_sentences, tl!("Capitalise first letter of sentences")),
+                (&mut o.cap_cells, tl!("Capitalise first letter of table cells")),
+                (&mut o.cap_days, tl!("Capitalise names of days")),
+                (&mut o.caps_lock, tl!("Correct accidental usage of cAPS LOCK key")),
+            ],
+        );
+        ui.add_space(6.0);
         if clicked(&Button::new(Label::from(tl!("Exceptions…").to_string())).show(ui)) {
             self.show_exceptions = !self.show_exceptions;
         }
         if self.show_exceptions {
+            look::gap(ui);
             self.exceptions(ui);
         }
-        Checkbox::new(Bind::bound(&mut self.options.cap_cells))
-            .label(Label::from(tl!("Capitalize first letter of table cells").to_string()))
-            .show(ui);
-        Checkbox::new(Bind::bound(&mut self.options.cap_days)).label(Label::from(tl!("Capitalize names of days").to_string())).show(ui);
-        Checkbox::new(Bind::bound(&mut self.options.caps_lock))
-            .label(Label::from(tl!("Correct accidental usage of cAPS LOCK key").to_string()))
-            .show(ui);
-        Checkbox::new(Bind::bound(&mut self.options.replace_text)).label(Label::from(tl!("Replace text as you type").to_string())).show(ui);
-        Row::new().show(ui, |ui, _| {
-            Field::new(Label::from(tl!("Replace:").to_string())).show(ui, |ui, _| {
-                TextField::new(Label::from(tl!("Replace:").to_string()), Bind::bound(&mut self.from)).show(ui);
+        look::gap(ui);
+        let (from, to, replace_text) = (&mut self.from, &mut self.to, &mut self.options.replace_text);
+        look::card(ui, "ac-replace", |card| {
+            card.row(|ui| {
+                Checkbox::new(Bind::bound(replace_text)).label(Label::from(tl!("Replace text as you type").to_string())).show(ui);
             });
-            Field::new(Label::from(tl!("With:").to_string())).show(ui, |ui, _| {
-                TextField::new(Label::from(tl!("With:").to_string()), Bind::bound(&mut self.to)).show(ui);
+            card.field(Label::from(tl!("Replace:").to_string()), |name, ui| {
+                TextField::new(name, Bind::bound(from)).sizing(Sizing::FillWidth).show(ui);
+            });
+            card.field(Label::from(tl!("With:").to_string()), |name, ui| {
+                TextField::new(name, Bind::bound(to)).sizing(Sizing::FillWidth).show(ui);
             });
         });
+        look::gap(ui);
         // The list, filtered to what's typed in Replace (as Word scrolls to it).
         let list = self.options.list();
         let typed = self.from.trim().to_lowercase();
@@ -519,96 +529,116 @@ impl AutoCorrectForm {
             .take(500)
             .map(|(a, b, _)| (a.clone(), b.clone()))
             .collect();
-        if let Some(key) = list_table(ui, tl!("Replace:"), &shown, true, true)
+        let selected = shown.iter().any(|(a, _)| *a == self.from).then(|| self.from.clone());
+        let columns = [(tl!("Replace"), 0.4), (tl!("With"), 0.6)];
+        if let Some(key) = list_table(ui, tl!("Replace:"), &columns, &shown, selected.as_deref(), false)
             && let Some((a, b)) = shown.iter().find(|(a, _)| *a == key)
         {
             self.from = a.clone();
             self.to = b.clone();
         }
-        let exists = list.iter().any(|(a, _, _)| *a == self.from);
-        let same = list.iter().any(|(a, b, _)| *a == self.from && *b == self.to);
-        let can_add = !self.from.trim().is_empty() && !same;
-        Row::new().show(ui, |ui, _| {
-            let name = if exists { tl!("Replace") } else { tl!("Add") };
-            if clicked(&Button::new(Label::from(name.to_string())).enabled(can_add).show(ui)) {
-                let edit = ListEdit::Entry(json!({"add": {"from": self.from, "to": self.to}}));
-                self.pending.push(edit);
-            }
-            if clicked(&Button::new(Label::from(tl!("Delete").to_string())).enabled(exists).show(ui)) {
-                let edit = ListEdit::Entry(json!({"delete": self.from}));
-                self.pending.push(edit);
-            }
-        });
     }
 
     /// The exceptions editor under the Exceptions… button.
     fn exceptions(&mut self, ui: &mut Ui) {
-        GroupBox::new(Label::from(tl!("Exceptions…").to_string()), None).show(ui, |ui, _| {
-            Checkbox::new(Bind::bound(&mut self.options.auto_add_first_letter))
-                .label(Label::from(tl!("Automatically add words to list (First Letter)").to_string()))
-                .show(ui);
-            Checkbox::new(Bind::bound(&mut self.options.auto_add_initial_caps))
-                .label(Label::from(tl!("Automatically add words to list (INitial CAps)").to_string()))
-                .show(ui);
-            let list = self.options.exception_list();
-            let rows: Vec<(String, String)> = list.iter().map(|e| (e.clone(), String::new())).collect();
-            if let Some(picked) = list_table(ui, tl!("Don't capitalize after:"), &rows, false, true) {
-                self.exception = picked;
-            }
-            TextField::new(Label::from(tl!("Don't capitalize after:").to_string()), Bind::bound(&mut self.exception)).show(ui);
-            let known = list.contains(&self.exception.trim().to_lowercase());
-            let can_add = !self.exception.trim().is_empty() && !known;
-            Row::new().show(ui, |ui, _| {
-                if clicked(&Button::new(Label::from(tl!("Add").to_string())).enabled(can_add).show(ui)) {
-                    let edit = ListEdit::Exception(json!({"addException": self.exception}));
-                    self.pending.push(edit);
-                }
-                if clicked(&Button::new(Label::from(tl!("Delete").to_string())).enabled(known).show(ui)) {
-                    let edit = ListEdit::Exception(json!({"deleteException": self.exception}));
-                    self.pending.push(edit);
-                }
+        heading(ui, tl!("Exceptions"));
+        checks(
+            ui,
+            "ac-exceptions",
+            &mut [
+                (&mut self.options.auto_add_first_letter, tl!("Automatically add words to list (First Letter)")),
+                (&mut self.options.auto_add_initial_caps, tl!("Automatically add words to list (INitial CAps)")),
+            ],
+        );
+        look::gap(ui);
+        let list = self.options.exception_list();
+        let rows: Vec<(String, String)> = list.iter().map(|e| (e.clone(), String::new())).collect();
+        let selected = list.contains(&self.exception).then(|| self.exception.clone());
+        let columns = [(tl!("Don't capitalise after"), 1.0)];
+        if let Some(picked) = list_table(ui, tl!("Don't capitalize after:"), &columns, &rows, selected.as_deref(), false) {
+            self.exception = picked;
+        }
+        look::gap(ui);
+        let known = list.contains(&self.exception.trim().to_lowercase());
+        let can_add = !self.exception.trim().is_empty() && !known;
+        let exception = &mut self.exception;
+        let mut asked = None;
+        look::card(ui, "ac-exception-new", |card| {
+            card.field(Label::from(tl!("Don't capitalize after:").to_string()), |name, ui| {
+                TextField::new(name, Bind::bound(&mut *exception)).sizing(Sizing::FillWidth).show(ui);
+            });
+            card.row(|ui| {
+                Row::new().show(ui, |ui, _| {
+                    if clicked(&Button::new(Label::from(tl!("Add").to_string())).id_salt("exception-add").enabled(can_add).show(ui)) {
+                        asked = Some(json!({"addException": exception.clone()}));
+                    }
+                    if clicked(&Button::new(Label::from(tl!("Delete").to_string())).id_salt("exception-delete").enabled(known).show(ui)) {
+                        asked = Some(json!({"deleteException": exception.clone()}));
+                    }
+                });
             });
         });
+        if let Some(asked) = asked {
+            self.pending.push(ListEdit::Exception(asked));
+        }
     }
 
-    /// The AutoFormat As You Type page.
+    /// The AutoFormat as you type page.
     fn autoformat_tab(&mut self, ui: &mut Ui) {
         let o = &mut self.options;
-        GroupBox::new(Label::from(tl!("Replace as you type").to_string()), None).show(ui, |ui, _| {
-            Checkbox::new(Bind::bound(&mut o.smart_quotes)).label(Label::from(tl!("Smart quotes instead of straight quotes").to_string())).show(ui);
-            Checkbox::new(Bind::bound(&mut o.fractions)).label(Label::from(tl!("Fractions (1/2) as fraction characters (½)").to_string())).show(ui);
-            Checkbox::new(Bind::bound(&mut o.ordinals)).label(Label::from(tl!("Ordinals (1st) as superscript").to_string())).show(ui);
-            Checkbox::new(Bind::bound(&mut o.bold_italic)).label(Label::from(tl!("*Bold* and _italic_ as real formatting").to_string())).show(ui);
-            Checkbox::new(Bind::bound(&mut o.dashes)).label(Label::from(tl!("Hyphens (--) as dashes (—)").to_string())).show(ui);
-            Checkbox::new(Bind::bound(&mut o.links)).label(Label::from(tl!("Internet addresses as links").to_string())).show(ui);
-            Checkbox::new(Bind::bound(&mut o.double_space_period)).label(Label::from(tl!("Add a period with double-space").to_string())).show(ui);
-        });
-        GroupBox::new(Label::from(tl!("Apply as you type").to_string()), None).show(ui, |ui, _| {
-            Checkbox::new(Bind::bound(&mut o.bullets)).label(Label::from(tl!("Automatic bulleted lists").to_string())).show(ui);
-            Checkbox::new(Bind::bound(&mut o.numbering)).label(Label::from(tl!("Automatic numbered lists").to_string())).show(ui);
-            Checkbox::new(Bind::bound(&mut o.border_lines)).label(Label::from(tl!("Border lines").to_string())).show(ui);
-            Checkbox::new(Bind::bound(&mut o.heading_styles)).label(Label::from(tl!("Built-in Heading styles").to_string())).show(ui);
-        });
-        GroupBox::new(Label::from(tl!("Automatically as you type").to_string()), None).show(ui, |ui, _| {
-            Checkbox::new(Bind::bound(&mut o.tab_indent))
-                .label(Label::from(tl!("Set left- and first-indent with tabs and backspaces").to_string()))
-                .show(ui);
-        });
+        heading(ui, tl!("Replace as you type"));
+        checks(
+            ui,
+            "af-replace",
+            &mut [
+                (&mut o.smart_quotes, tl!("Smart quotes instead of straight quotes")),
+                (&mut o.fractions, tl!("Fractions (1/2) as fraction characters (½)")),
+                (&mut o.ordinals, tl!("Ordinals (1st) as superscript")),
+                (&mut o.bold_italic, tl!("*Bold* and _italic_ as real formatting")),
+                (&mut o.dashes, tl!("Hyphens (--) as dashes (—)")),
+                (&mut o.links, tl!("Internet addresses as links")),
+                (&mut o.double_space_period, tl!("Add a full stop with double-space")),
+            ],
+        );
+        look::gap(ui);
+        heading(ui, tl!("Apply as you type"));
+        checks(
+            ui,
+            "af-apply",
+            &mut [
+                (&mut o.bullets, tl!("Automatic bulleted lists")),
+                (&mut o.numbering, tl!("Automatic numbered lists")),
+                (&mut o.border_lines, tl!("Border lines")),
+                (&mut o.heading_styles, tl!("Built-in heading styles")),
+            ],
+        );
+        look::gap(ui);
+        heading(ui, tl!("Automatically as you type"));
+        checks(ui, "af-auto", &mut [(&mut o.tab_indent, tl!("Set left- and first-indent with tabs and backspaces"))]);
     }
 
     /// The Math AutoCorrect page: each `\name` with its character, filtered by the typed prefix.
     fn math_tab(&mut self, ui: &mut Ui) {
-        Text::new(Label::from(tl!("In equations, typing a name after a backslash replaces it with its symbol.").to_string())).show(ui);
-        Field::new(Label::from(tl!("Replace:").to_string())).show(ui, |ui, _| {
-            TextField::new(Label::from(tl!("Replace:").to_string()), Bind::bound(&mut self.math_filter)).show(ui);
-        });
+        Text::new(Label::from(tl!("In equations, a name typed after a backslash becomes its symbol.").to_string())).show(ui);
+        ui.add_space(8.0);
+        look::search(ui, Label::from(tl!("Replace:").to_string()), Label::from(tl!("Find a name, e.g. \\alpha").to_string()), &mut self.math_filter);
+        look::gap(ui);
         let filter = self.math_filter.trim().trim_start_matches('\\').to_string();
         let rows: Vec<(String, String)> = wordcraft_doc::math_symbols::SYMBOLS
             .iter()
             .filter(|(n, _)| filter.is_empty() || n.starts_with(filter.as_str()))
             .map(|(name, c)| (format!("\\{name}"), c.to_string()))
             .collect();
-        list_table(ui, tl!("Replace:"), &rows, true, false);
+        let columns = [(tl!("Type"), 0.7), (tl!("To get"), 0.3)];
+        list_table(ui, tl!("Replace:"), &columns, &rows, None, true);
+    }
+
+    /// The Replace / With list's Add (or Replace) and Delete: whether each can act now.
+    fn list_actions(&self) -> (bool, bool, bool) {
+        let list = self.options.list();
+        let exists = list.iter().any(|(a, _, _)| *a == self.from);
+        let same = list.iter().any(|(a, b, _)| *a == self.from && *b == self.to);
+        (exists, !self.from.trim().is_empty() && !same, exists)
     }
 }
 
@@ -621,20 +651,32 @@ impl WordForm for AutoCorrectForm {
         Label::from(tl!("AutoCorrect").to_string())
     }
 
+    fn purpose(&self) -> Option<Label> {
+        Some(Label::from(tl!("Fix typing as you go, and turn names into symbols in equations.").to_string()))
+    }
+
+    fn footer_actions(&self) -> Vec<(Label, bool)> {
+        if self.tab != 0 {
+            return Vec::new();
+        }
+        let (exists, can_add, can_delete) = self.list_actions();
+        let add = if exists { tl!("Replace") } else { tl!("Add") };
+        vec![(Label::from(add.to_string()), can_add), (Label::from(tl!("Delete").to_string()), can_delete)]
+    }
+
+    fn footer_action(&mut self, at: usize) {
+        let edit = match at {
+            0 => json!({"add": {"from": self.from, "to": self.to}}),
+            _ => json!({"delete": self.from}),
+        };
+        self.pending.push(ListEdit::Entry(edit));
+    }
+
     fn body(&mut self, ui: &mut Ui, _cx: &mut FormCx<'_, '_>, _asks: &mut Vec<Asks>) -> bool {
         Stack::new().show(ui, |ui, _| {
-            let source = keyed(&TABS, |t: &u8| *t);
-            let strip = TabStrip::new(Label::from(tl!("AutoCorrect Options").to_string()))
-                .kind(TabKind::Text)
-                .shown(self.tab)
-                .natural_height(true)
-                .show_items(ui, &source, &mut |key, _| Tab::new(tab_name(*key)));
-            for event in strip.response.events {
-                if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
-                    && let Some(key) = keys.into_iter().last()
-                {
-                    self.tab = key.min(2);
-                }
+            let mut shown = usize::from(self.tab.min(2));
+            if look::tabs(ui, &tab_names(), &mut shown) {
+                self.tab = shown as u8;
             }
             match self.tab {
                 0 => self.autocorrect_tab(ui),
@@ -713,11 +755,11 @@ mod tests {
         for _ in 0..4 {
             h.step();
         }
-        h.get_by_label("AutoFormat As You Type").click();
+        h.get_by_label("AutoFormat as you type").click();
         for _ in 0..3 {
             h.step();
         }
-        h.get_by_label("Add a period with double-space").click();
+        h.get_by_label("Add a full stop with double-space").click();
         for _ in 0..3 {
             h.step();
         }
