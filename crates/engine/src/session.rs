@@ -266,6 +266,10 @@ pub struct Session {
     /// The recovery worker every open document's copy is kept through (desktop hosts only).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) recovery: Option<crate::recovery::Recovery>,
+    /// The open documents' files held against deletion (desktop hosts only, see
+    /// [`Session::enable_file_protection`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) file_guards: Option<crate::file_guard::FileGuards>,
     /// The active document's recovery copy.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) recovery_slot: crate::recovery::Slot,

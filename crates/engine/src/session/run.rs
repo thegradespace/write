@@ -91,7 +91,12 @@ impl Session {
         let document_before = self.document_id;
         let waiting_before = (self.pending.clone(), self.pending_at.clone());
         let sel_before = self.sel.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.guard_before_command(id, params);
         let result = self.run_command(id, params);
+        // Takes hold of a file just opened or saved, lets go of one closed or left by Save As.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_file_guards();
         // A command that moves the selection (a caret or select command, Next Comment, Find…)
         // ends the change Next / Previous Change selected, unless it is that navigation or the
         // Accept or Reject that follows it, which set or end it themselves.

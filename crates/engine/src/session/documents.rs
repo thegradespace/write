@@ -313,6 +313,9 @@ impl Session {
             untitled_count: _,
             #[cfg(not(target_arch = "wasm32"))]
                 recovery: _,
+            // Held for every open document, by id.
+            #[cfg(not(target_arch = "wasm32"))]
+                file_guards: _,
         } = self;
         let DocState {
             doc,
@@ -706,6 +709,22 @@ impl Session {
             s.undo_evicted = evicted;
             s.column = column;
         });
+    }
+}
+
+impl Session {
+    /// Every open document's id and file, the active one first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn open_files(&self) -> Vec<(u64, Option<PathBuf>)> {
+        std::iter::once((self.document_id, self.path.clone())).chain(self.others.iter().map(|d| (d.document_id, d.path.clone()))).collect()
+    }
+
+    /// Marks open document `id`, not the active one, as having unsaved changes.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn mark_document_dirty(&mut self, id: u64) {
+        if let Some(d) = self.others.iter_mut().find(|d| d.document_id == id) {
+            d.dirty = true;
+        }
     }
 }
 

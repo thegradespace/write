@@ -91,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("file.new", "New", "File", new).key("Mod+N").params(r#"{"template"?: "blank|sample|letter|resume|report"}"#).pure(),
         CommandSpec::new("file.open", "Open", "File", open)
             .key("Mod+O / Mod+F12 / Mod+Alt+F2")
-            .params(r#"{"path": string, "data"?: base64 (the file's bytes; `path` then only names it), "password"?: string (for a password-protected Word or OpenDocument text file)}"#)
+            .params(r#"{"path": string, "data"?: base64 (the file's bytes; `path` then only names it), "password"?: string (for a password-protected Word or OpenDocument text file), "inUse"?: "readOnly" | "anyway" (the desktop app only: how to open a file another program's owner file says is open; without it such a file isn't opened and the result is {"opened": false, "inUse": {"by": name}})}"#)
             .pure(),
         CommandSpec::new("file.save", "Save", "File", save)
             .key("Mod+S / Shift+F12 / Alt+Shift+F2")
@@ -246,6 +246,12 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
             json!({"path": s.path, "paragraphs": s.doc.paragraph_count(), "words": s.doc.word_count(), "encrypted": s.password.is_some(), "alreadyOpen": true, "id": id}),
         );
     }
+    // Another program (Word, another Write window) has the file open: ask first (desktop app).
+    #[cfg(not(target_arch = "wasm32"))]
+    let opening = match in_use(s, path, v)? {
+        Ok(opening) => opening,
+        Err(asked) => return Ok(asked),
+    };
     let password = p::str(v, "password");
     // How the file looks before it is read (none for bytes passed in): one another program
     // replaces while it is being read then no longer matches, and AutoSave leaves it (#7069).
@@ -264,6 +270,10 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     }
     s.path = Some(path.into());
     s.disk_stamp = disk_stamp;
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(opening) = opening {
+        s.note_opening(std::path::Path::new(path), opening);
+    }
     // A Markdown file's own text, for the view to show and Save to write back as it is.
     if super::md_source::is_markdown_file(std::path::Path::new(path)) {
         s.md_file = markdown_file_text(path, v);
@@ -275,6 +285,28 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     Ok(
         json!({"path": path, "paragraphs": s.doc.paragraph_count(), "words": s.doc.word_count(), "encrypted": encrypted, "alreadyOpen": false, "id": s.document_id()}),
     )
+}
+
+/// How `file.open` goes on when another program's owner file says the file at `path` is open
+/// (only while the desktop app holds files, [`Session::enable_file_protection`]): `Ok(None)` when
+/// none does, `Ok(Some(opening))` as `inUse` says, else `Err` with the result that asks instead
+/// (a prompt in the window).
+#[cfg(not(target_arch = "wasm32"))]
+fn in_use(s: &mut Session, path: &str, v: &Value) -> Result<Result<Option<crate::file_guard::Opening>, Value>, CmdError> {
+    use crate::file_guard::Opening;
+    if !s.file_protection_enabled() || p::str(v, "data").is_some() {
+        return Ok(Ok(None));
+    }
+    let Some(by) = s.foreign_owner(std::path::Path::new(path)) else { return Ok(Ok(None)) };
+    match p::str(v, "inUse") {
+        Some("readOnly") => Ok(Ok(Some(Opening::ReadOnly))),
+        Some("anyway") => Ok(Ok(Some(Opening::Anyway))),
+        Some(other) => Err(CmdError::Params(format!("`inUse` is \"readOnly\" or \"anyway\", not {other:?}"))),
+        None => {
+            s.push_ui_request(json!({"open": "fileInUse", "path": path, "by": by}));
+            Ok(Err(json!({"opened": false, "path": path, "inUse": {"by": by}})))
+        }
+    }
 }
 
 /// A Markdown file's own text as `file.open` finds it: the bytes the caller hands over (base64 in
@@ -404,6 +436,15 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
             return Ok(json!({"saved": false}));
         }
     };
+    // A document opened read-only (another program has its file open) is saved to another file.
+    #[cfg(not(target_arch = "wasm32"))]
+    if !as_copy && s.file_read_only() && s.path.as_deref() == Some(path.as_path()) {
+        if p::bool(v, "ifUnchanged") == Some(true) {
+            return Err(CmdError::Failed("the document was opened read-only: save it as another file".into()));
+        }
+        s.push_ui_request(json!({"open": "saveAs"}));
+        return Ok(json!({"saved": false, "readOnly": true}));
+    }
     check_strict_output(p::bool(v, "strict").unwrap_or(false), &path.to_string_lossy())?;
     // AutoSave (`ifUnchanged`) never writes over the document's own file once another program has
     // changed it since the document was read from it or last saved to it: that program's changes

@@ -182,6 +182,8 @@ impl Session {
             #[cfg(not(target_arch = "wasm32"))]
             recovery: None,
             #[cfg(not(target_arch = "wasm32"))]
+            file_guards: None,
+            #[cfg(not(target_arch = "wasm32"))]
             recovery_slot,
             column,
             column_mode,

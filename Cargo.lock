@@ -9472,6 +9472,7 @@ dependencies = [
  "js-sys",
  "libc",
  "log",
+ "nix",
  "regex",
  "regex-automata",
  "rustix 1.1.6",

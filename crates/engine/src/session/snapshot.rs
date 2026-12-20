@@ -183,6 +183,9 @@ impl Session {
                 recovery: _,
             #[cfg(not(target_arch = "wasm32"))]
                 recovery_slot: _,
+            // What is held of the open documents' files, like the file path: not an edit.
+            #[cfg(not(target_arch = "wasm32"))]
+                file_guards: _,
             also_selected: _,
             member: _,
             // Column selection and a widened selection's ends, like `sel`'s shape: valid only while
