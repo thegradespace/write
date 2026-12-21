@@ -44,6 +44,16 @@ if [ -n "$TOOLS" ]; then
   done
 fi
 cp "$ROOT/assets/app-icon/wordcraft.icns" "$APP/Contents/Resources/GradespaceWrite.icns"
+# The fallback fonts built into the app (craft-fonts) are under the SIL Open Font License, which
+# asks that its text travels with them: one OFL-<family>.txt for each. The fonts come from
+# CRAFT_FONTS_DIR, or from the checkout beside this repository that .cargo/config.toml names.
+FONTS="${CRAFT_FONTS_DIR:-}"
+if [[ -z "$FONTS" && -d "$ROOT/../craft-fonts/fonts" ]] && grep -qs CRAFT_FONTS_DIR "$ROOT/.cargo/config.toml"; then FONTS="$ROOT/../craft-fonts"; fi
+if [[ -n "$FONTS" ]]; then
+  for f in "$FONTS"/fonts/*/OFL.txt; do
+    if [[ -f "$f" ]]; then cp "$f" "$APP/Contents/Resources/OFL-$(basename "$(dirname "$f")").txt"; fi
+  done
+fi
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@BUILD_SHA@/$SHA/g" \
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
