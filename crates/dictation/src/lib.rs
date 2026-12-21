@@ -16,6 +16,9 @@ pub enum Unavailable {
     NotOnMainThread,
     /// This version of macOS does not answer the request.
     NotAnswered,
+    /// Write is not the app in front, or nothing in its window is taking typing, so the Mac has
+    /// nowhere to put the words. Asking it to listen anyway crashed the app (2026-12-21).
+    NothingToTypeInto,
 }
 
 impl Unavailable {
@@ -24,6 +27,9 @@ impl Unavailable {
         match self {
             Unavailable::NotOnThisSystem => {
                 "Dictate works on a Mac for now. On this computer, use the system's own dictation: on Windows, press the Windows key and H."
+            }
+            Unavailable::NothingToTypeInto => {
+                "Dictate needs somewhere to type. Click in the page where the words should go, then press Dictate again."
             }
             Unavailable::NotOnMainThread | Unavailable::NotAnswered => {
                 "The Mac did not start dictation. Turn it on in System Settings, Keyboard, Dictation, then press its shortcut while the page has the cursor."
@@ -48,13 +54,19 @@ mod imp {
     use super::Unavailable;
     use objc2::runtime::{AnyObject, NSObjectProtocol};
     use objc2::{MainThreadMarker, msg_send, sel};
-    use objc2_app_kit::NSApplication;
+    use objc2_app_kit::{NSApplication, NSTextInputContext};
 
     pub(super) fn start() -> Result<(), Unavailable> {
         let mtm = MainThreadMarker::new().ok_or(Unavailable::NotOnMainThread)?;
         let app = NSApplication::sharedApplication(mtm);
         if !app.respondsToSelector(sel!(startDictation:)) {
             return Err(Unavailable::NotAnswered);
+        }
+        // The Mac sends dictated words to the active text input. With none (Write behind another
+        // app, or nothing focused) `startDictation:` reads a missing input session inside the
+        // system and the app dies, so refuse first.
+        if !app.isActive() || NSTextInputContext::currentInputContext(mtm).is_none() {
+            return Err(Unavailable::NothingToTypeInto);
         }
         // SAFETY: the application object answers `startDictation:` (checked above). It takes one
         // object argument, the sender, which may be nil, and returns nothing.
@@ -79,7 +91,7 @@ mod tests {
 
     #[test]
     fn every_reason_tells_the_person_what_to_do() {
-        for reason in [Unavailable::NotOnThisSystem, Unavailable::NotOnMainThread, Unavailable::NotAnswered] {
+        for reason in [Unavailable::NotOnThisSystem, Unavailable::NotOnMainThread, Unavailable::NotAnswered, Unavailable::NothingToTypeInto] {
             let text = reason.message();
             assert!(text.ends_with('.') && text.len() > 60, "{reason:?} needs a full sentence with a way out");
             assert!(!text.contains("error") && !text.contains("selector"), "{reason:?} must be in plain words");
