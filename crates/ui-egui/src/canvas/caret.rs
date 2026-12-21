@@ -12,7 +12,7 @@ use craft::ui::fonts::FaceBytes;
 use craft::ui::primitives::{FaceRun, PaintShape, StrokeWidth, TextRun};
 use craft::ui::runtime::env::Label;
 use craft::ui::style::{ComponentStyle, DataColor, StyleColor, StyleCx};
-use egui::{Color32, Pos2, Rect, Response, Ui, pos2, vec2};
+use egui::{Color32, CornerRadius, Pos2, Rect, Response, Ui, pos2, vec2};
 use wordcraft_layout::DocLayout;
 
 use super::cursor::{caret_color_at, preedit_cursor_chars};
@@ -41,6 +41,9 @@ struct Placement {
     /// The face, size and baseline on screen text typed at the caret takes, which a composition is drawn in. `None`
     /// in an equation, in turned text and without a style run.
     typing: Option<TypingFace>,
+    /// The caret's line on screen: the left and right edges text may run between, and the line's height. A long
+    /// composition wraps inside it. `None` in an equation and in turned text.
+    line_room: Option<(f32, f32, f32)>,
 }
 
 /// The face text typed at the caret asks for, its size and its baseline on screen (`DocLayout::typing_style`).
@@ -76,6 +79,7 @@ fn place(app: &WordApp, doc: &DocLayout, pages: &[PlacedPage]) -> Option<Placeme
             in_equation: true,
             collapsed: true,
             typing: None,
+            line_room: None,
         });
     }
     let sel = preview_sel(app).unwrap_or(&app.session.sel);
@@ -124,6 +128,11 @@ fn place(app: &WordApp, doc: &DocLayout, pages: &[PlacedPage]) -> Option<Placeme
         in_equation: false,
         collapsed: sel.is_collapsed(),
         typing,
+        line_room: if c.width > 0.0 {
+            None
+        } else {
+            doc.line_room_on(&sel.focus, app.session.page_hint).map(|(l, r, h)| (pr.rect.min.x + l * scale, pr.rect.min.x + r * scale, h * scale))
+        },
     })
 }
 
@@ -204,6 +213,8 @@ pub(crate) fn paint_caret(app: &mut WordApp, ui: &mut Ui, pass: &ToolPass, body:
             cursor,
             color: ink(app),
             typing: pl.typing,
+            line_room: pl.line_room,
+            under: lines_under(app, &doc, body.pages, &pl),
         });
     } else {
         let look = step(app, request(pl.bar, shown));
@@ -245,6 +256,66 @@ struct Composition {
     color: Color32,
     /// The face, size and baseline it is drawn in; without them, the interface font from the caret's bottom.
     typing: Option<TypingFace>,
+    /// The caret's line: left edge, right edge and height on screen. A composition longer than the line wraps inside
+    /// it (John, 2026-12-21: a dictated sentence ran off the page in one line until dictation stopped).
+    line_room: Option<(f32, f32, f32)>,
+    /// The top and bottom on screen of the document's lines under the caret's line, so a wrapped composition covers
+    /// each one whole and never cuts through its letters.
+    under: Vec<(f32, f32)>,
+}
+
+/// The document's lines under the caret's line, as (top, bottom) on screen, for as far as a long composition may
+/// reach. Found by asking the layout what lies at points down the caret's column.
+fn lines_under(app: &WordApp, doc: &DocLayout, pages: &[PlacedPage], pl: &Placement) -> Vec<(f32, f32)> {
+    let (Some((left, _, pitch)), Some(pr)) = (pl.line_room, pages.iter().find(|p| p.page == pl.page)) else { return Vec::new() };
+    let scale = pr.scale as f32;
+    if scale <= 0.0 || pitch <= 0.0 {
+        return Vec::new();
+    }
+    let story = app.session.sel.focus.story;
+    let mut out: Vec<(f32, f32)> = Vec::new();
+    for k in 1..=36 {
+        let y = pl.bottom + pitch * k as f32 / 3.0;
+        let Some(pos) = doc.hit(pl.page, (left + 2.0 - pr.rect.min.x) / scale, (y - pr.rect.min.y) / scale, story) else { continue };
+        let Some(c) = doc.caret_on(&pos, pl.page) else { continue };
+        if c.page != pl.page || c.width > 0.0 {
+            continue;
+        }
+        let line = (pr.rect.min.y + c.top * scale, pr.rect.min.y + (c.top + c.height) * scale);
+        if line.0 > pl.bottom - 1.0 && !out.iter().any(|o| (o.0 - line.0).abs() < 0.5) {
+            out.push(line);
+        }
+    }
+    out
+}
+
+/// Where a composition's lines break: `(start, end)` in characters for each line. `xs` holds every character's
+/// left edge in the unbroken run plus its end (one more than the characters), `first` the room on the caret's line
+/// and `rest` on the lines under it. A line breaks after its last space, or mid-word when one word is wider than
+/// the line.
+pub(crate) fn wrap_composition(chars: &[char], xs: &[f32], first: f32, rest: f32) -> Vec<(usize, usize)> {
+    let n = chars.len().min(xs.len().saturating_sub(1));
+    let mut lines = Vec::new();
+    let (mut start, mut after_space) = (0, None);
+    let mut i = 0;
+    while i < n {
+        let room = if lines.is_empty() { first } else { rest };
+        // A space may hang past the edge, as typed spaces do.
+        if xs[i + 1] - xs[start] > room && !chars[i].is_whitespace() && i > start {
+            let cut = after_space.filter(|&b| b > start).unwrap_or(i);
+            lines.push((start, cut));
+            start = cut;
+            after_space = None;
+            i = i.max(cut);
+            continue;
+        }
+        if chars[i].is_whitespace() {
+            after_space = Some(i + 1);
+        }
+        i += 1;
+    }
+    lines.push((start, n));
+    lines
 }
 
 /// The style of the caret marks: the composition's ink.
@@ -330,6 +401,50 @@ impl Component for CaretMarks {
         }
         let Some(c) = &self.composition else { return };
         let color = DataColor::new(c.color);
+        // A composition longer than its line (a dictated sentence) wraps inside the line's edges, in the text's own
+        // face, over paper-coloured bands that cover the text it will push along once it is committed.
+        if let (Some(t), Some((left, right, pitch))) = (&c.typing, c.line_room)
+            && right - left > t.size
+        {
+            let key = face_key(t.face);
+            let chars: Vec<char> = c.text.chars().collect();
+            let measured = std::cell::RefCell::new(Vec::new());
+            draw.clipped(Rect::from_min_size(pos2(c.left, t.baseline), vec2(0.0, 0.0)), |d| {
+                let whole = d.face_run(pos2(c.left, t.baseline), &FaceRun::new(c.text.as_str(), &key, t.size, color), || face_bytes(t.face));
+                *measured.borrow_mut() = (0..=chars.len()).map(|i| whole.char_x(i)).collect();
+            });
+            let xs = measured.into_inner();
+            let lines = wrap_composition(&chars, &xs, (right - c.left).max(t.size), right - left);
+            if lines.len() > 1 {
+                // The caret contrasts with the paper, so the paper is its opposite.
+                let dark_ink = u32::from(c.color.r()) + u32::from(c.color.g()) + u32::from(c.color.b()) < 384;
+                let paper = DataColor::new(if dark_ink { Color32::WHITE } else { Color32::from_rgb(24, 24, 24) });
+                let mut caret = None;
+                for (n, &(a, b)) in lines.iter().enumerate() {
+                    let x0 = if n == 0 { c.left } else { left };
+                    let base = t.baseline + pitch * n as f32;
+                    let text: String = chars[a..b].iter().collect();
+                    let top = base - t.size;
+                    let bottom = base + t.size * 0.3;
+                    // A document line the band's lower edge would cut through is covered whole.
+                    let cover =
+                        c.under.iter().filter(|(t, b)| *t < bottom + 1.0 && *b > bottom + 1.0).map(|(_, b)| *b + 1.0).fold(bottom + 1.0, f32::max);
+                    let band = Rect::from_min_max(pos2(x0, top.min(base - pitch * 0.8)), pos2(right.max(x0), cover));
+                    draw.data_fill(&PaintShape::Rect(band, CornerRadius::ZERO), paper);
+                    let laid = draw.face_run(pos2(x0, base), &FaceRun::new(text.as_str(), &key, t.size, color), || face_bytes(t.face));
+                    let width = laid.size().x;
+                    draw.stroke(&PaintShape::Path(vec![pos2(x0, bottom), pos2(x0 + width, bottom)]), StrokeWidth::Thin, color);
+                    let last = n + 1 == lines.len();
+                    if caret.is_none() && (c.cursor < b || last) {
+                        let x = (x0 + laid.char_x(c.cursor.clamp(a, b) - a)).round() + 0.5;
+                        draw.stroke(&PaintShape::Path(vec![pos2(x, top), pos2(x, bottom)]), StrokeWidth::Medium, color);
+                        caret = Some(x);
+                    }
+                }
+                self.composition_caret = caret;
+                return;
+            }
+        }
         let (layout, top, bottom) = match &c.typing {
             // In the text's own face and size, its first baseline on the line's, as typed text would sit. Characters the
             // face lacks (CJK in a Latin font) come from the interface fonts; a size past the font atlas is capped.
@@ -359,5 +474,35 @@ impl Component for CaretMarks {
 
     fn finish(self, cx: Cx<'_, Self>) -> CaretMarksOutput {
         CaretMarksOutput { response: cx.response.clone(), composition_caret: self.composition_caret }
+    }
+}
+
+#[cfg(test)]
+mod wrap_tests {
+    use super::wrap_composition;
+
+    /// Every character 10 wide, so widths read as character counts.
+    fn lines(text: &str, first: f32, rest: f32) -> Vec<String> {
+        let chars: Vec<char> = text.chars().collect();
+        let xs: Vec<f32> = (0..=chars.len()).map(|i| i as f32 * 10.0).collect();
+        wrap_composition(&chars, &xs, first, rest).into_iter().map(|(a, b)| chars[a..b].iter().collect()).collect()
+    }
+
+    /// John, 2026-12-21: a dictated sentence ran off the page in one line and only wrapped when dictation stopped.
+    #[test]
+    fn a_dictated_sentence_wraps_at_spaces_inside_the_line() {
+        assert_eq!(lines("the quick brown fox jumps", 100.0, 120.0), ["the quick ", "brown fox ", "jumps"]);
+        // The caret's line has less room than the lines under it.
+        assert_eq!(lines("the quick brown fox", 40.0, 200.0), ["the ", "quick brown fox"]);
+    }
+
+    #[test]
+    fn a_short_composition_stays_on_one_line_and_a_long_word_breaks_inside() {
+        assert_eq!(lines("nihao", 100.0, 100.0), ["nihao"]);
+        assert_eq!(lines("", 100.0, 100.0), [""]);
+        assert_eq!(lines("abcdefghijkl", 50.0, 50.0), ["abcde", "fghij", "kl"]);
+        // Nothing is lost or repeated.
+        let text = "one two  three four five six seven";
+        assert_eq!(lines(text, 70.0, 90.0).concat(), text);
     }
 }

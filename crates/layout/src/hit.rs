@@ -772,6 +772,26 @@ impl DocLayout {
         None
     }
 
+    /// The room on `pos`'s line, on its page: the left and right edges text may run between and
+    /// the line's height. An input method's composition (a dictated sentence) wraps inside it.
+    /// `None` in turned text, whose lines aren't horizontal on the page.
+    pub fn line_room_on(&self, pos: &Pos, page_hint: usize) -> Option<(f32, f32, f32)> {
+        for (_, it) in self.pieces(pos.story, &pos.path, page_hint) {
+            let Placed::Lines { para, l0, l1, x, turn, .. } = it else { continue };
+            let li = para.line_of(pos.off);
+            if li < *l0 || li >= *l1 {
+                continue;
+            }
+            let l = para.lines.get(li)?;
+            let upright = crate::turn_rect(*turn, 0.0, 0.0, Rect::new(0.0, 0.0, 0.0, 1.0));
+            if upright.w > 0.0 || l.right <= l.left || l.height <= 0.0 {
+                return None;
+            }
+            return Some((*x + l.left, *x + l.right, l.height));
+        }
+        None
+    }
+
     /// The style run text typed at `pos` would take (the character's before it, or at the start
     /// of a paragraph the first character's) and the baseline it sits on, on the page: `pos`'s
     /// line's, raised or lowered by the run's shift (superscript, `w:position`). An input method's
