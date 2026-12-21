@@ -133,11 +133,20 @@ pub(crate) fn page_screen_scale(rect: Rect, page: &Page, fallback: f32) -> f32 {
 /// The layout the page shows: the document's own, or with the table Insert › Table's grid is
 /// hovering over (#3931). The preview is laid out on a copy, so the document and its undo history
 /// change only when a square is clicked.
-pub(super) fn shown_layout(app: &mut WordApp) -> std::sync::Arc<DocLayout> {
+///
+/// An input method's composition (dictation, or Chinese, Japanese and Korean typing) is shown the same way while
+/// `compose` allows it: laid out in the text at the caret, so the lines after it move along as it grows instead of
+/// lying under it until it is committed (John, 2026-12-21).
+pub(super) fn shown_layout(app: &mut WordApp, compose: bool) -> std::sync::Arc<DocLayout> {
     let table = app.canvas.table_preview.take().map(|(rows, cols)| ("insert.table".to_string(), json!({"rows": rows, "cols": cols})));
     let command = app.canvas.command_preview.take();
     app.canvas.command_previewed = command.clone().filter(|_| table.is_none());
-    let Some((id, params)) = table.or(command) else {
+    let preview = table.or(command);
+    let composition =
+        (preview.is_none() && compose && app.canvas.compose_in_text && !app.canvas.ime_preedit.is_empty() && app.session.math.is_none())
+            .then(|| app.canvas.ime_preedit.clone());
+    app.canvas.composition_previewed = None;
+    let Some((id, params)) = preview.or_else(|| composition.as_ref().map(|text| (COMPOSITION.to_string(), json!({"text": text})))) else {
         app.canvas.table_preview_layout = None;
         return app.session.layout();
     };
@@ -148,11 +157,17 @@ pub(super) fn shown_layout(app: &mut WordApp) -> std::sync::Arc<DocLayout> {
         && k.0 == key.0
         && std::sync::Arc::ptr_eq(&k.1, &key.1)
     {
+        app.canvas.composition_previewed = composition;
         return l.clone();
     }
-    match app.session.preview_layout(&id, &params) {
+    let laid = match &composition {
+        Some(text) => app.session.composition_layout(text),
+        None => app.session.preview_layout(&id, &params),
+    };
+    match laid {
         Some((doc, sel, l)) => {
             app.canvas.table_preview_layout = Some((key, doc, sel, l.clone()));
+            app.canvas.composition_previewed = composition;
             l
         }
         None => {
@@ -160,6 +175,19 @@ pub(super) fn shown_layout(app: &mut WordApp) -> std::sync::Arc<DocLayout> {
             app.session.layout()
         }
     }
+}
+
+/// The preview key's command id for an input method's composition: no command of the engine's.
+const COMPOSITION: &str = "ime.composition";
+
+/// The page shows an input method's composition laid out in the text, and with it the copy's layout and selection.
+pub(crate) fn composing(app: &WordApp) -> bool {
+    app.canvas.composition_previewed.is_some() && app.canvas.table_preview_layout.is_some()
+}
+
+/// The layout of the copy the composition is laid out in, while the page shows one.
+pub(crate) fn composition_layout(app: &WordApp) -> Option<std::sync::Arc<DocLayout>> {
+    if composing(app) { app.canvas.table_preview_layout.as_ref().map(|(_, _, _, l)| l.clone()) } else { None }
 }
 
 /// The document the pages of [`shown_layout`] are drawn from: the previewed copy while the page

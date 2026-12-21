@@ -258,6 +258,12 @@ pub struct CanvasState {
     pub(crate) command_preview: Option<(String, serde_json::Value)>,
     /// The command preview the page last drew, so the bar repaints only when its hover changes.
     pub(crate) command_previewed: Option<(String, serde_json::Value)>,
+    /// The input method's composition the page shows laid out in the text (the pre-edit as it was laid out), so the
+    /// text after it moves along while it is composed. `None` when the page shows the document itself.
+    pub(crate) composition_previewed: Option<String>,
+    /// Whether a composition is laid out in the text. Off, it is drawn over the page from the caret, which is also
+    /// what happens where text can't be typed and during a press; the tests of that drawing turn it off.
+    pub(crate) compose_in_text: bool,
     /// The preview a bar list (font, size, highlight, font colour) started: the framework reports a
     /// list's preview once, when it starts (`Preview::Shows`) and once when it ends, so the bar keeps
     /// it here and re-asserts it each frame until the list's `Preview::Ended`.
@@ -503,6 +509,8 @@ impl Default for CanvasState {
             table_preview: None,
             command_preview: None,
             command_previewed: None,
+            composition_previewed: None,
+            compose_in_text: true,
             list_preview: None,
             preview_scroll: None,
             table_preview_layout: None,
@@ -563,7 +571,9 @@ fn update_viewport(app: &mut WordApp, full: Rect, metrics: &ReadingMetrics, side
 /// The layout the pass shows, after the viewport sizes are settled.
 fn prepare_layout(app: &mut WordApp, full: Rect, metrics: &ReadingMetrics, side: f32, ctx: &egui::Context) -> Arc<DocLayout> {
     let reflow_anchor = update_viewport(app, full, metrics, side, ctx);
-    let layout = shown_layout(app);
+    // A press or a drag reads places from the document itself, so the composition steps out of the text for it.
+    let pointing = ctx.input(|i| i.pointer.any_down() || i.pointer.any_pressed() || i.pointer.any_released());
+    let layout = shown_layout(app, !pointing);
     if let Some(anchor) = reflow_anchor
         && let Some(page) = reading_anchor_page(&layout, &anchor)
     {
@@ -940,7 +950,8 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
                 tool_response = Some(response);
                 caret::paint_caret(app, ui, pass, body, Env::of(ui).motion.mode);
                 // This pass's keys and press have moved the caret: follow it, not the one from before the pass.
-                let fresh = app.session.layout();
+                // A composition's caret is a place in the copy it is laid out in.
+                let fresh = if pages::composing(app) { layout.clone() } else { app.session.layout() };
                 caret_after = fresh.caret_on(&preview_sel(app).unwrap_or(app.session.sel_ends()).focus, app.session.page_hint);
                 if app.canvas.scroll_to_caret
                     && !held

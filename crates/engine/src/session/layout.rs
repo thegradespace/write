@@ -169,10 +169,24 @@ impl Session {
     /// which is where the caret would be. The document, the selection, the undo history and Repeat
     /// are untouched. `None` when the command fails or isn't allowed here.
     pub fn preview_layout(&mut self, id: &str, params: &Value) -> Option<(Document, Selection, Arc<DocLayout>)> {
+        self.preview_with(id, params, false)
+    }
+
+    /// The layout with `text`, an input method's composition (dictation, or Chinese, Japanese and
+    /// Korean typing), in the document where the selection is: the text after it moves along as it
+    /// will once the composition is committed. As [`Session::preview_layout`], the document, the
+    /// selection and the undo history are untouched; the copy's selection ends the composition. The
+    /// text still being composed is not proofed. `None` where text can't be typed.
+    pub fn composition_layout(&mut self, text: &str) -> Option<(Document, Selection, Arc<DocLayout>)> {
+        self.preview_with("text.insert", &serde_json::json!({ "text": text }), true)
+    }
+
+    fn preview_with(&mut self, id: &str, params: &Value, composing: bool) -> Option<(Document, Selection, Arc<DocLayout>)> {
         // The word being typed keeps going without a squiggle on the preview: the command moves
         // the copy's caret off it and may split its paragraph, so it is found again by its place.
         let typing = self.typing_word();
         let at = self.sel.focus.clone();
+        let start = self.sel.ordered().0;
         let mut copy = Session::with_registry(self.doc.clone(), self.registry.clone());
         copy.sel = self.sel.clone();
         copy.column = self.column.clone();
@@ -190,10 +204,19 @@ impl Session {
         // The copy shares the paragraph layouts, so only what the command changed is laid out.
         std::mem::swap(&mut copy.cache, &mut self.cache);
         let layout = copy.run(id, params).is_ok().then(|| {
-            let typing = typing.and_then(|t| {
-                let p = copy.doc.para_at(&at)?;
-                (t.end <= p.len()).then_some(wordcraft_layout::TypingWord { rev: p.rev, ..t })
-            });
+            let typing = if composing {
+                // The composition is the word being typed: from where the selection began to the copy's caret.
+                let (from, to) = (start.clone(), copy.sel.focus.clone());
+                copy.doc
+                    .para_at(&to)
+                    .filter(|_| from.story == to.story && from.path == to.path && from.off <= to.off)
+                    .map(|p| wordcraft_layout::TypingWord { rev: p.rev, start: from.off, end: to.off })
+            } else {
+                typing.and_then(|t| {
+                    let p = copy.doc.para_at(&at)?;
+                    (t.end <= p.len()).then_some(wordcraft_layout::TypingWord { rev: p.rev, ..t })
+                })
+            };
             copy.layout_with(typing)
         });
         std::mem::swap(&mut copy.cache, &mut self.cache);

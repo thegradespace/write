@@ -83,7 +83,12 @@ fn place(app: &WordApp, doc: &DocLayout, pages: &[PlacedPage]) -> Option<Placeme
         });
     }
     let sel = preview_sel(app).unwrap_or(&app.session.sel);
-    let c = doc.caret_on(&sel.focus, app.session.page_hint)?;
+    place_at(app, doc, pages, &sel.focus, sel.is_collapsed())
+}
+
+/// [`place`] for a caret at `focus`, drawn when `collapsed`.
+fn place_at(app: &WordApp, doc: &DocLayout, pages: &[PlacedPage], focus: &wordcraft_doc::Pos, collapsed: bool) -> Option<Placement> {
+    let c = doc.caret_on(focus, app.session.page_hint)?;
     // A caret whose page is scrolled out of view still has a place: the input method keeps its context and
     // surroundings there (production placed it from every laid page), from the page's rect in the whole layout.
     let unplaced;
@@ -114,7 +119,7 @@ fn place(app: &WordApp, doc: &DocLayout, pages: &[PlacedPage]) -> Option<Placeme
     let typing = if c.width > 0.0 {
         None
     } else {
-        doc.typing_style(&sel.focus, app.session.page_hint)
+        doc.typing_style(focus, app.session.page_hint)
             .filter(|(run, base)| run.size.is_finite() && run.size > 0.0 && base.is_finite())
             .map(|(run, base)| TypingFace { face: run.requested_face, size: run.size * scale, baseline: pr.rect.min.y + base * scale })
     };
@@ -126,12 +131,12 @@ fn place(app: &WordApp, doc: &DocLayout, pages: &[PlacedPage]) -> Option<Placeme
         left: x,
         bottom: y1,
         in_equation: false,
-        collapsed: sel.is_collapsed(),
+        collapsed,
         typing,
         line_room: if c.width > 0.0 {
             None
         } else {
-            doc.line_room_on(&sel.focus, app.session.page_hint).map(|(l, r, h)| (pr.rect.min.x + l * scale, pr.rect.min.x + r * scale, h * scale))
+            doc.line_room_on(focus, app.session.page_hint).map(|(l, r, h)| (pr.rect.min.x + l * scale, pr.rect.min.x + r * scale, h * scale))
         },
     })
 }
@@ -158,7 +163,9 @@ pub(crate) fn paint_caret(app: &mut WordApp, ui: &mut Ui, pass: &ToolPass, body:
     // The page keeps the keyboard focus while another window is active, but the caret shows and blinks only in the
     // active window: a window in the background asks for no frames to blink it (#7674).
     let active = focused && ctx.input(|input| input.focused);
-    let doc = app.session.layout();
+    // A composition laid out in the text has its caret in the copy's layout, not the document's.
+    let composed = super::pages::composition_layout(app);
+    let doc = composed.clone().unwrap_or_else(|| app.session.layout());
     let Some(pl) = place(app, &doc, body.pages) else { return };
 
     let zoom_key = body.view.zoom.to_bits();
@@ -199,7 +206,41 @@ pub(crate) fn paint_caret(app: &mut WordApp, ui: &mut Ui, pass: &ToolPass, body:
     let shown = pl.collapsed && active;
     let mut bars: Vec<(Bar, Color32)> = Vec::new();
     let mut composition = None;
-    if focused && !pl.in_equation && !app.canvas.ime_preedit.is_empty() {
+    let mut underlines: Vec<(Bar, Color32)> = Vec::new();
+    let mut report = report_rect(pl.bar);
+    if composed.is_some() && !pl.in_equation {
+        // The composition is part of the page's text, which has made room for it: only its underline and the input
+        // method's cursor are drawn here. The caret is steady inside it, so the glide stands down.
+        app.canvas.glide.reset();
+        let text = app.canvas.composition_previewed.clone().unwrap_or_default();
+        // This pass's keys changed the composition after the page was laid out: show the new one.
+        if text != app.canvas.ime_preedit {
+            ctx.request_repaint();
+        }
+        let color = ink(app);
+        let start = app.session.sel.ordered().0;
+        let end = preview_sel(app).map_or_else(|| start.clone(), |s| s.focus.clone());
+        let cursor = preedit_cursor_chars(&text, app.canvas.ime_preedit_range.as_ref());
+        // The input method's cursor inside the composition (a clause being converted), where the copy holds the
+        // composition whole in one paragraph; at its end otherwise, where the copy's caret is.
+        let inside = (cursor < text.chars().count() && start.story == end.story && start.path == end.path && end.off == start.off + text.len())
+            .then(|| {
+                let bytes: usize = text.chars().take(cursor).map(char::len_utf8).sum();
+                wordcraft_doc::Pos::new(start.story, start.path.clone(), start.off + bytes)
+            })
+            .and_then(|at| place_at(app, &doc, body.pages, &at, true));
+        let bar = inside.as_ref().map_or(pl.bar, |p| p.bar);
+        if focused {
+            bars.push((bar, color));
+            for (page, r) in wordcraft_engine::cmd::table_mouse::selection_rects(&doc, super::page_doc(app), &start, &end, app.session.page_hint) {
+                let Some(pr) = body.pages.iter().find(|p| p.page == page) else { continue };
+                let scale = pr.scale as f32;
+                let y = (pr.rect.min.y + (r.y + r.h) * scale).round() - 0.5;
+                underlines.push(([pos2(pr.rect.min.x + r.x * scale, y), pos2(pr.rect.min.x + (r.x + r.w) * scale, y)], color));
+            }
+        }
+        report = report_rect(bar);
+    } else if focused && !pl.in_equation && !app.canvas.ime_preedit.is_empty() {
         // The caret is steady inside the composition, so the glide stands down while it shows.
         app.canvas.glide.reset();
         let text = app.canvas.ime_preedit.clone();
@@ -229,11 +270,10 @@ pub(crate) fn paint_caret(app: &mut WordApp, ui: &mut Ui, pass: &ToolPass, body:
             ctx.request_repaint_after(std::time::Duration::from_millis(530 - (since_ms as u64 % 530)));
         }
     }
-    let mut report = report_rect(pl.bar);
     if !bars.is_empty() || composition.is_some() {
         // Over the whole view, as the other marks on the page: the marks measure nothing, so a flow placement would give
         // them an empty rect that clips their strokes away.
-        let out = CaretMarks::new(tl!("Text cursor").to_string(), bars, composition).show_at(ui, pass.rect);
+        let out = CaretMarks::new(tl!("Text cursor").to_string(), bars, underlines, composition).show_at(ui, pass.rect);
         // The candidate window sits at the input method's cursor inside the composition, as production placed it.
         if let Some(x) = out.composition_caret {
             report = Rect::from_min_max(pos2(x, report.min.y), pos2(x + 1.0, report.max.y));
@@ -335,6 +375,8 @@ pub(crate) struct CaretMarks {
     #[common]
     common: Common,
     bars: Vec<(Bar, Color32)>,
+    /// The underline of a composition laid out in the page's text: one stroke under each of its lines.
+    underlines: Vec<(Bar, Color32)>,
     composition: Option<Composition>,
     /// Where the paint put the caret inside the composition (screen x), measured from the laid-out text.
     composition_caret: Option<f32>,
@@ -342,8 +384,8 @@ pub(crate) struct CaretMarks {
 
 impl CaretMarks {
     /// The marks named `label`: caret bars in screen points with their colours, and a composition.
-    fn new(label: impl Into<Label>, bars: Vec<(Bar, Color32)>, composition: Option<Composition>) -> Self {
-        CaretMarks { common: Common::new(), bars, composition, composition_caret: None }.label(label)
+    fn new(label: impl Into<Label>, bars: Vec<(Bar, Color32)>, underlines: Vec<(Bar, Color32)>, composition: Option<Composition>) -> Self {
+        CaretMarks { common: Common::new(), bars, underlines, composition, composition_caret: None }.label(label)
     }
 }
 
@@ -398,6 +440,9 @@ impl Component for CaretMarks {
         let draw = ui.draw();
         for (bar, color) in &self.bars {
             draw.stroke(&PaintShape::Path(bar.to_vec()), StrokeWidth::Medium, DataColor::new(*color));
+        }
+        for (line, color) in &self.underlines {
+            draw.stroke(&PaintShape::Path(line.to_vec()), StrokeWidth::Thin, DataColor::new(*color));
         }
         let Some(c) = &self.composition else { return };
         let color = DataColor::new(c.color);

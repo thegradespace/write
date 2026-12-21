@@ -69,14 +69,56 @@ fn the_page_shows_the_table_the_grid_previews() {
     let cells = |l: &DocLayout| l.index.keys().filter(|(st, p)| *st == StoryRef::Body && p.0.len() == 4).count();
     let (doc, rev) = (app.session.doc.clone(), app.session.rev());
     app.canvas.table_preview = Some((2, 3));
-    assert_eq!(cells(&shown_layout(&mut app)), 6);
+    assert_eq!(cells(&shown_layout(&mut app, true)), 6);
     assert_eq!(app.canvas.table_preview, None, "a request lasts one frame");
     assert_eq!((&app.session.doc, app.session.rev(), app.session.can_undo()), (&doc, rev, false));
     app.canvas.table_preview = Some((2, 3));
-    let again = shown_layout(&mut app);
+    let again = shown_layout(&mut app, true);
     app.canvas.table_preview = Some((2, 3));
-    assert!(std::sync::Arc::ptr_eq(&again, &shown_layout(&mut app)), "a still pointer reuses the preview");
-    assert_eq!(cells(&shown_layout(&mut app)), 0, "no request: the document's own page");
+    assert!(std::sync::Arc::ptr_eq(&again, &shown_layout(&mut app, true)), "a still pointer reuses the preview");
+    assert_eq!(cells(&shown_layout(&mut app, true)), 0, "no request: the document's own page");
+}
+
+/// John, 2026-12-21: while he dictated, the sentence lay over the text under the caret, which moved down only when
+/// the microphone went off. A composition is laid out in the text, so what follows moves along as it grows; the
+/// document, its revision and its undo history stay as they were until the input method commits.
+#[test]
+fn a_composition_is_laid_out_in_the_text_and_moves_what_follows() {
+    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Lanterns\nKites")), crate::Services::default());
+    app.session.run("caret.end", &json!({})).unwrap();
+    let (doc, rev, sel) = (app.session.doc.clone(), app.session.rev(), app.session.sel.clone());
+    let kites = |l: &DocLayout| l.caret_on(&Pos::body(1, 0), 0).expect("Kites is on the page").top;
+    let own = kites(&app.session.layout());
+    let spoken = " and this is a sentence still being dictated that is long enough to need several lines of the page".repeat(3);
+    app.canvas.ime_preedit = spoken.clone();
+    let layout = shown_layout(&mut app, true);
+    assert!(pages::composing(&app), "the page shows the composition");
+    assert!(kites(&layout) > own + 10.0, "Kites moved down: {} from {own}", kites(&layout));
+    assert_eq!(page_doc(&app).para(StoryRef::Body, &wordcraft_doc::Path::top(0)).map(|p| p.text.clone()), Some(format!("Lanterns{spoken}")));
+    assert_eq!(preview_sel(&app).map(|s| s.focus.clone()), Some(Pos::body(0, 8 + spoken.len())), "the caret ends the composition");
+    assert_eq!((&app.session.doc, app.session.rev(), app.session.can_undo(), app.session.dirty), (&doc, rev, false, false));
+    assert_eq!(app.session.sel, sel);
+    // The same composition a frame later is not laid out again.
+    assert!(std::sync::Arc::ptr_eq(&layout, &shown_layout(&mut app, true)));
+    // A press reads places from the document itself.
+    assert_eq!(kites(&shown_layout(&mut app, false)), own);
+    assert!(!pages::composing(&app) && preview_sel(&app).is_none());
+    // Committed or cancelled: the document's own page.
+    app.canvas.ime_preedit.clear();
+    assert_eq!(shown_layout(&mut app, true).index, app.session.layout().index);
+    assert!(!pages::composing(&app) && preview_sel(&app).is_none());
+}
+
+/// A composition over a selection takes its place, as the committed text will.
+#[test]
+fn a_composition_replaces_the_selection_it_was_started_over() {
+    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Lanterns")), crate::Services::default());
+    app.session.sel = wordcraft_engine::Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, 4) };
+    app.canvas.ime_preedit = "に".into();
+    shown_layout(&mut app, true);
+    assert_eq!(page_doc(&app).para(StoryRef::Body, &wordcraft_doc::Path::top(0)).map(|p| p.text.clone()).as_deref(), Some("にerns"));
+    assert_eq!(preview_sel(&app).map(|s| (s.is_collapsed(), s.focus.clone())), Some((true, Pos::body(0, "に".len()))));
+    assert_eq!(app.session.doc.plain_text(StoryRef::Body), "Lanterns");
 }
 
 #[test]
@@ -103,7 +145,7 @@ fn the_previewed_pages_are_drawn_from_the_previewed_document() {
     let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Lanterns\nKites")), crate::Services::default());
     app.session.run("caret.end", &json!({})).unwrap();
     app.canvas.table_preview = Some((2, 2));
-    let layout = shown_layout(&mut app);
+    let layout = shown_layout(&mut app, true);
     let text = |doc: &wordcraft_doc::Document, story, path| doc.para(story, path).map(|p| p.text.clone());
     let mut kites = 0;
     for it in layout.pages.iter().flat_map(|p| &p.items) {
@@ -113,7 +155,7 @@ fn the_previewed_pages_are_drawn_from_the_previewed_document() {
         kites += usize::from(shown.as_deref() == Some("Kites"));
     }
     assert_eq!(kites, 1, "Kites is drawn as itself");
-    assert_eq!(shown_layout(&mut app).index, app.session.layout().index);
+    assert_eq!(shown_layout(&mut app, true).index, app.session.layout().index);
     assert!(std::ptr::eq(page_doc(&app), &app.session.doc), "no preview: the document's own pages");
 }
 
@@ -125,14 +167,14 @@ fn the_preview_draws_the_copy_caret_and_selection() {
     let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Lanterns\nKites")), crate::Services::default());
     app.session.sel = wordcraft_engine::Selection { anchor: Pos::body(0, 3), focus: Pos::body(1, 2) };
     app.canvas.table_preview = Some((2, 2));
-    let layout = shown_layout(&mut app);
+    let layout = shown_layout(&mut app, true);
     let sel = preview_sel(&app).expect("the preview's selection").clone();
     assert!(sel.is_collapsed(), "the table took the selection's place");
     assert_ne!(sel, app.session.sel);
     let c = layout.caret_on(&sel.focus, 0).expect("the caret is on the preview's page");
     assert!(layout.pages[c.page].items.iter().any(|it| matches!(it, Placed::Lines { path, .. } if path.0.len() == 4 && *path == sel.focus.path)));
     assert!(sel.focus.path.cell().is_some(), "the caret is in the table");
-    assert_eq!(shown_layout(&mut app).index, app.session.layout().index);
+    assert_eq!(shown_layout(&mut app, true).index, app.session.layout().index);
     assert!(preview_sel(&app).is_none(), "no preview: the document's own selection");
 }
 
@@ -146,17 +188,17 @@ fn the_preview_follows_the_caret_and_the_view() {
         |l: &DocLayout| l.index.keys().filter(|(st, p)| *st == StoryRef::Body && p.0.len() == 4).map(|(_, p)| p.0[0]).collect::<HashSet<u32>>();
     app.session.run("caret.docEnd", &json!({})).unwrap();
     app.canvas.table_preview = Some((2, 2));
-    let at_end = tables(&shown_layout(&mut app));
+    let at_end = tables(&shown_layout(&mut app, true));
     app.session.run("caret.docStart", &json!({})).unwrap();
     app.canvas.table_preview = Some((2, 2));
-    let at_start = tables(&shown_layout(&mut app));
+    let at_start = tables(&shown_layout(&mut app, true));
     assert_ne!(at_start, at_end, "the caret moved: so did the table");
     let (_, _, fresh) = app.session.preview_layout("insert.table", &json!({"rows": 2, "cols": 2})).unwrap();
     assert_eq!(at_start, tables(&fresh));
     app.session.view.mode = wordcraft_layout::ViewMode::Web;
     app.session.view.web_width = 300.0;
     app.canvas.table_preview = Some((2, 2));
-    let web = shown_layout(&mut app);
+    let web = shown_layout(&mut app, true);
     assert_eq!(web.pages[0].w, app.session.layout().pages[0].w, "laid out at the Web view's width");
 }
 
@@ -1547,6 +1589,8 @@ fn a_cjk_composition_uses_the_cjk_ui_font() {
     let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
     app.run("document.setText", json!({"text": "Hello"})).unwrap();
     app.run("caret.docEnd", json!({})).unwrap();
+    // The composition drawn over the page, as where it can't be laid out in the text.
+    app.canvas.compose_in_text = false;
     let mut h = composing_harness(app);
     assert!(h.state().canvas.focused(&h.ctx.clone()), "the canvas takes focus when the window opens");
     let layout = h.state_mut().session.layout();
@@ -1582,6 +1626,8 @@ fn the_composition_takes_the_documents_font_and_size() {
     app.run("select.all", json!({})).unwrap();
     app.run("format.size", json!({"size": 20})).unwrap();
     app.run("caret.docEnd", json!({})).unwrap();
+    // The composition drawn over the page, as where it can't be laid out in the text.
+    app.canvas.compose_in_text = false;
     let mut h = composing_harness(app);
     let layout = h.state_mut().session.layout();
     let (run, base) = layout.typing_style(&h.state().session.sel.focus, 0).expect("the run text typed here takes");
@@ -1607,6 +1653,38 @@ fn the_composition_takes_the_documents_font_and_size() {
     assert_eq!(h.state().session.doc.plain_text(StoryRef::Body), "Hello");
 }
 
+/// John, 2026-12-21: through the real frame loop, a composition is part of the page's text until it is committed:
+/// nothing is drawn over the page for it, the input method's cursor follows its end, and the document changes only
+/// on the commit.
+#[test]
+fn a_composition_is_part_of_the_page_until_it_is_committed() {
+    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    app.run("document.setText", json!({"text": "Hello\nKites"})).unwrap();
+    app.run("caret.docStart", json!({})).unwrap();
+    app.run("caret.end", json!({})).unwrap();
+    let mut h = composing_harness(app);
+    let before = h.output().platform_output.ime.as_ref().map(|i| i.cursor_rect).expect("the caret's IME rectangle");
+    let spoken = " this is being dictated";
+    h.event(egui::Event::Ime(egui::ImeEvent::Preedit { text: spoken.into(), active_range_chars: None }));
+    for _ in 0..4 {
+        h.app_frame();
+    }
+    assert!(super::pages::composing(h.state()), "the page shows the composition in its text");
+    assert!(drawn_composition(&h, spoken).is_none(), "nothing is drawn over the page for it");
+    let during = h.output().platform_output.ime.as_ref().map(|i| i.cursor_rect).expect("the caret's IME rectangle");
+    assert!(during.min.x > before.min.x + 20.0, "the cursor is at the composition's end: {during:?} from {before:?}");
+    assert_eq!(h.state().session.doc.plain_text(StoryRef::Body), "Hello\nKites", "not text until committed");
+    assert!(!h.state().session.can_undo() || h.state().session.doc.plain_text(StoryRef::Body) == "Hello\nKites");
+    h.event(egui::Event::Ime(egui::ImeEvent::Commit(spoken.into())));
+    for _ in 0..4 {
+        h.app_frame();
+    }
+    assert_eq!(h.state().session.doc.plain_text(StoryRef::Body), format!("Hello{spoken}\nKites"));
+    assert!(!super::pages::composing(h.state()) && preview_sel(h.state()).is_none(), "the document's own page again");
+    let after = h.output().platform_output.ime.as_ref().map(|i| i.cursor_rect).expect("the caret's IME rectangle");
+    assert!((after.min.x - during.min.x).abs() < 1.0, "committing does not move the text: {after:?} from {during:?}");
+}
+
 /// The composition's size never fails egui, which draws each glyph into its font atlas and
 /// panics on one wider than the atlas. In 1,638-point text at 500% the text's size is about
 /// 11,000 points, so the composition is drawn smaller.
@@ -1618,6 +1696,8 @@ fn a_composition_at_the_largest_size_and_zoom_is_drawn_smaller() {
     app.run("format.size", json!({"size": 1638})).unwrap();
     app.run("caret.docEnd", json!({})).unwrap();
     app.run("view.zoom", json!({"value": 500})).unwrap();
+    // The composition drawn over the page, as where it can't be laid out in the text.
+    app.canvas.compose_in_text = false;
     let mut h = composing_harness(app);
     h.event(egui::Event::Ime(egui::ImeEvent::Preedit { text: "WWW".into(), active_range_chars: None }));
     for _ in 0..4 {

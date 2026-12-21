@@ -3738,6 +3738,33 @@ fn preview_layout_keeps_the_word_being_typed_unmarked() {
     assert_eq!(marks(&preview, &copy), ["helo"]);
 }
 
+/// Text an input method is still composing (dictation, or pinyin letters before they become characters) is laid
+/// out in the page but not proofed, and the document is left alone.
+#[test]
+fn composition_layout_lays_the_text_out_without_proofing_it() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("helo"));
+    s.view.proofing = true;
+    run(&mut s, "caret.docEnd", json!({}));
+    let (doc, sel, rev) = (s.doc.clone(), s.sel.clone(), s.rev());
+    let (copy, at, preview) = s.composition_layout(" wrld nihao").expect("text can be typed here");
+    assert_eq!(copy.plain_text(StoryRef::Body), "helo wrld nihao");
+    assert_eq!(at.focus, Pos::body(0, "helo wrld nihao".len()));
+    let text = &copy.para(StoryRef::Body, &wordcraft_doc::Path(vec![0])).unwrap().text;
+    let marked: Vec<String> = preview.pages[0]
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            wordcraft_layout::Placed::Lines { para, path, .. } if path.0 == [0] => {
+                Some(para.issues.iter().filter(|i| !i.2).map(|i| text[i.0..i.1].to_string()).collect::<Vec<_>>())
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(marked, ["helo"], "only the finished word is marked");
+    assert_eq!((&s.doc, &s.sel, s.rev(), s.dirty, s.can_undo()), (&doc, &sel, rev, false, false));
+}
+
 #[test]
 fn delete_row_on_a_merge_start_promotes_the_cell_below() {
     use wordcraft_doc::props::VMerge;
