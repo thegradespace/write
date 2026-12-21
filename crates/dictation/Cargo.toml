@@ -1,0 +1,15 @@
+[package]
+name = "wordcraft-dictation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Gradespace Write: Dictate. Starts the operating system's own dictation, which types into the window like a keyboard"
+
+# Not the workspace's lints: asking the Mac to start dictation is one Objective-C message, which
+# needs `unsafe`. It is the only unsafe code in the crate, and nothing else lives here.
+[lints.rust]
+unsafe_code = "deny"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }

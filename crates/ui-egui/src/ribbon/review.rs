@@ -41,11 +41,7 @@ pub(super) fn review(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .show(ui);
     });
     row.group(RibbonGroup::new("review.language", tl!("Language").to_string(), crate::icons::spec("language")), |ui| {
-        Button::command(CommandRef::new("review.translate"))
-            .label(tl!("Translate").to_string())
-            .icon(crate::icons::spec("translate"))
-            .arrangement(Arrangement::Stacked)
-            .show(ui);
+        // Gradespace Write: no Translate button; nothing is behind it yet (`review.translate`).
         let face = Button::new(tl!("Language").to_string()).icon(crate::icons::spec("language")).arrangement(Arrangement::Stacked);
         menu_button(ui, face, tl!("Language").to_string(), None, |ui, _| language_menu(ui, app));
     });
@@ -175,11 +171,7 @@ pub(super) fn review(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .show(ui);
     });
     row.group(RibbonGroup::new("review.protect", tl!("Protect").to_string(), IconId::new("restrict").into()), |ui| {
-        Button::command(CommandRef::new("review.blockAuthors"))
-            .label(tl!("Block\nAuthors").to_string())
-            .icon(IconId::new("blockAuthors"))
-            .arrangement(Arrangement::Stacked)
-            .show(ui);
+        // Gradespace Write: no Block Authors button; it needs a co-authoring service.
         Button::command(CommandRef::new("review.restrict"))
             .label(tl!("Restrict\nEditing").to_string())
             .icon(IconId::new("restrict"))

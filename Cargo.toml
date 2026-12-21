@@ -28,6 +28,7 @@ wordcraft-handwriting = { path = "crates/handwriting" }
 wordcraft-assistant = { path = "crates/assistant" }
 wordcraft-convert = { path = "crates/convert" }
 wordcraft-pairing = { path = "crates/pairing" }
+wordcraft-dictation = { path = "crates/dictation" }
 wordcraft-layout = { path = "crates/layout" }
 wordcraft-docx = { path = "crates/docx" }
 wordcraft-docbin = { path = "crates/docbin" }

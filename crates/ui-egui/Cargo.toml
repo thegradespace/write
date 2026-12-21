@@ -56,6 +56,8 @@ zbus = "=5.19.0"
 wordcraft-control-key = { workspace = true }
 # Write on iPad: the short-lived local web page the handwriting setup pairs an iPad with.
 wordcraft-pairing = { workspace = true }
+# Home › Voice › Dictate: starts the system's own dictation.
+wordcraft-dictation = { workspace = true }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 # The native file dialogs (rfd) and the self-updater (ureq, ring) do not build for wasm32.
 craft = { workspace = true, features = ["dialogs", "update"] }

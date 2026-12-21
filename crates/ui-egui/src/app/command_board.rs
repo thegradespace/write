@@ -45,6 +45,8 @@ fn gate(app: &WordApp, id: &str) -> (bool, Option<&'static str>) {
         None if id.starts_with("ui.zotero.") => (app.zotero.busy.is_none() && !cfg!(target_arch = "wasm32"), None),
         None if id == "ui.linkTextBox" => (command_enabled(app, "shape.link"), None),
         None if id == "ui.crop" => (crate::crop::can_toggle(app), None),
+        // Gradespace Write: Dictate starts the system's own dictation, where there is one.
+        None if id == "tools.dictate" => (wordcraft_dictation::available(), None),
         None => (id.starts_with("ui."), None),
     }
 }
@@ -350,7 +352,8 @@ impl WordApp {
                 for (i, enabled) in unimpl_changes {
                     cache.unimplemented[i].2 = Some(enabled);
                     let mut state = CommandState::new().enabled(enabled);
-                    if let Some(hint) = cache.unavailable_hint.as_ref() {
+                    // Only a command that can't run says "not available": Dictate runs on a Mac.
+                    if let Some(hint) = cache.unavailable_hint.as_ref().filter(|_| !enabled) {
                         state = state.hint(Arc::clone(hint));
                     }
                     kept.set(cache.unimplemented[i].1.clone(), state);
@@ -525,7 +528,7 @@ mod tests {
     fn unimplemented_catalog_commands_publish_disabled_state() {
         let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), Default::default());
         let _ = app.command_input();
-        for id in ["tools.dictate", "draw.inkToMath", "review.translate", "review.blockAuthors"] {
+        for id in ["draw.inkToMath", "review.translate", "review.blockAuthors"] {
             assert!(app.session.registry.get(id).is_none(), "{id} is still an unimplemented stub");
             let state = app.command_states.get(&CommandRef::new(id));
             assert!(

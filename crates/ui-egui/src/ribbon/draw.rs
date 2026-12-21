@@ -109,11 +109,7 @@ pub(super) fn draw(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             .arrangement(Arrangement::Stacked)
             .selected(on)
             .show(ui);
-        Button::command(CommandRef::with_params("draw.inkToMath", json!({})))
-            .label(crate::tl!("Ink to\nMath"))
-            .icon(crate::icons::spec("inkToMath"))
-            .arrangement(Arrangement::Stacked)
-            .show(ui);
+        // Gradespace Write: no Ink to Math button; it needs handwriting recognition.
     });
     row.group(RibbonGroup::new("Insert", crate::tl!("Insert"), IconId::new("canvas").into()), |ui| {
         Button::command(CommandRef::with_params("insert.canvas", json!({})))

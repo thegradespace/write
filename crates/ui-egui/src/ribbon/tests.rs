@@ -1498,32 +1498,39 @@ fn the_bullet_and_symbol_menus_draw_their_symbols_without_optional_or_installed_
     }
 }
 
-/// #7310: unimplemented stub ribbon buttons (Dictate, Ink to Math, Translate, Block Authors)
-/// resolve disabled in the ribbon UI and are known to the command catalog without warnings.
+/// Gradespace Write: a command with nothing behind it has no ribbon button (upstream showed these
+/// three greyed out, #7310). Each stays in the command catalog, so a later build can bring it back.
 #[test]
-fn unimplemented_stub_ribbon_buttons_are_disabled() {
+fn commands_with_nothing_behind_them_have_no_ribbon_button() {
     use egui::accesskit::Role;
 
-    let cases = [
-        ("Home", "Dictate", "tools.dictate"),
-        ("Draw", "Ink to Math", "draw.inkToMath"),
-        ("Review", "Translate", "review.translate"),
-        ("Review", "Block Authors", "review.blockAuthors"),
-    ];
+    let cases =
+        [("Draw", "Ink to Math", "draw.inkToMath"), ("Review", "Translate", "review.translate"), ("Review", "Block Authors", "review.blockAuthors")];
 
-    for (tab, expected_label, id) in cases {
+    for (tab, label, id) in cases {
         let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
         let h = tab_harness(app, tab);
 
         let keymap = craft::ui::runtime::commands::keymap(&h.ctx).expect("command board has a keymap");
-        assert!(keymap.catalog().iter().any(|def| def.command.id == id), "{tab}: stub command {id} should be registered in the app catalog");
+        assert!(keymap.catalog().iter().any(|def| def.command.id == id), "{tab}: {id} stays in the app catalog");
 
-        let button = h
+        let shown = h
             .query_all(By::new().role(Role::Button))
-            .find(|n| n.accesskit_node().label().is_some_and(|l| l.split_whitespace().collect::<Vec<_>>().join(" ") == expected_label))
-            .unwrap_or_else(|| panic!("{tab}: ribbon button '{expected_label}' should exist"));
-        assert!(button.accesskit_node().is_disabled(), "{tab}: stub button {:?} ({id}) must be disabled", button.accesskit_node().label());
+            .any(|n| n.accesskit_node().label().is_some_and(|l| l.split_whitespace().collect::<Vec<_>>().join(" ") == label));
+        assert!(!shown, "{tab}: '{label}' ({id}) does nothing, so it must not be on the ribbon");
     }
+}
+
+/// Gradespace Write: Home › Voice › Dictate starts the system's dictation, so on a Mac the button
+/// is live; elsewhere it is greyed out.
+#[test]
+fn dictate_is_live_where_the_system_has_dictation() {
+    use egui::accesskit::Role;
+
+    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    let h = tab_harness(app, "Home");
+    let button = h.query_all(By::new().role(Role::Button).label("Dictate")).next().expect("Home has a Dictate button");
+    assert_eq!(button.accesskit_node().is_disabled(), !wordcraft_dictation::available());
 }
 
 /// Is the ribbon button `name` disabled? (helpers for the table ribbon gate tests below.)

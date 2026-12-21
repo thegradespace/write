@@ -1016,6 +1016,14 @@ impl WordApp {
                         .into(),
                 ));
             }
+            // Gradespace Write: Home › Voice › Dictate. The system listens and types the words into
+            // the page as an input method does; Write itself never opens the microphone.
+            "tools.dictate" => {
+                return Some(match wordcraft_dictation::start() {
+                    Ok(()) => Ok(json!({"dictation": "started"})),
+                    Err(why) => Err(why.message().into()),
+                });
+            }
             "ui.discord" => {
                 // Gradespace Write: upstream opens its own Discord here (see `brand::COMMUNITY_CHAT`).
                 return Some(Err("Gradespace Write has no community chat yet".into()));
