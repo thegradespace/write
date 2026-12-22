@@ -203,7 +203,8 @@ mod ipad {
     }
 
     /// Redraw this letter: the letter before the cursor, in a handwriting font, names that
-    /// handwriting and letter; the setup opens on it, and Write on iPad offers that letter alone.
+    /// handwriting and letter; the setup opens on it, and Write on iPad offers that letter first,
+    /// then the others.
     #[test]
     fn a_letter_in_a_handwriting_font_is_redrawn_on_the_ipad() {
         let mut a = super::app();
@@ -226,8 +227,8 @@ mod ipad {
         h.run_steps(3);
         let url = form(&h).unwrap().ipad.url().to_string();
         let ipad = Ipad::open(&url);
-        assert_ne!(ipad.write('A', &[&[(0.3, 0.22), (0.3, 0.71)]]), 200, "only the letter being redrawn is taken");
         assert_eq!(ipad.write('g', &[&[(0.5, 0.42), (0.5, 0.85)]]), 200);
+        assert_eq!(ipad.write('A', &[&[(0.3, 0.22), (0.3, 0.71)]]), 200, "other letters can be written after it");
         let deadline = Instant::now() + Duration::from_secs(10);
         let is_new = |h: &egui_kittest::Harness<'static, crate::WordApp>| {
             form(h).unwrap().handwriting.glyphs.get(&'g').is_some_and(|g| {

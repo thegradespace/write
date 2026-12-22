@@ -137,7 +137,14 @@ impl IpadPanel {
                 self.vpn = !cfg!(test) && wordcraft_pairing::may_be_vpn(ip);
                 let mut setup = pad_setup(pen);
                 if let Some(c) = self.only {
-                    setup.groups = vec![(tl!("Redraw").to_string(), vec![c])];
+                    // The letter being redrawn comes first, on its own; the rest follow in
+                    // their usual steps, so the person can go on to others without starting
+                    // again from the Mac (John, 22/12: "it didn't let me add another").
+                    for group in &mut setup.groups {
+                        group.1.retain(|&other| other != c);
+                    }
+                    setup.groups.retain(|group| !group.1.is_empty());
+                    setup.groups.insert(0, (tl!("Redraw").to_string(), vec![c]));
                 }
                 Pairing::start_at(ip, setup, Options::default(), notify)
             }
