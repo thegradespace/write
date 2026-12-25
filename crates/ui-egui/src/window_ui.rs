@@ -60,6 +60,8 @@ pub(crate) struct WindowUi {
     pub(crate) equation_symbol_set: usize,
     pub(crate) md_source_visit: u64,
     pub(crate) more_colors: std::collections::HashMap<String, colors::Target>,
+    /// The Assistant's question, request and answers, which are about this window's document.
+    pub(crate) assistant: crate::assistant::WindowAssistant,
     // From Prefs.
     pub(crate) tab: String,
     pub(crate) backstage: bool,
@@ -113,6 +115,7 @@ impl WindowUi {
             equation_symbol_set: Default::default(),
             md_source_visit: 0,
             more_colors: Default::default(),
+            assistant: Default::default(),
             tab,
             backstage,
             backstage_page,
@@ -126,7 +129,8 @@ impl WindowUi {
 /// and left out here doesn't compile.
 macro_rules! swap_fields {
     ($w:ident: $($(#[$attr:meta])* $field:ident),* $(,)?) => {
-        let WindowUi { $($(#[$attr])* $field: _),* } = &*$w;
+        // The Assistant's state is part the window's and part the app's: `AssistantPane::swap_window` knows which.
+        let WindowUi { assistant: _, $($(#[$attr])* $field: _),* } = &*$w;
         $($(#[$attr])* std::mem::swap($field, &mut $w.$field);)*
     };
 }
@@ -190,7 +194,6 @@ impl WordApp {
             quit_recheck: _,
             autosave: _,
             zotero: _,
-            assistant: _,
             ctx: _,
             read_aloud_error: _,
             saves_in_flight: _,
@@ -244,6 +247,7 @@ impl WordApp {
             equation_symbol_set,
             md_source_visit,
             more_colors,
+            assistant,
         } = self;
         let Prefs {
             // App-wide: preferences, recent lists, and the settings the session owns while
@@ -353,6 +357,7 @@ impl WordApp {
             backstage_page,
             nav_collapsed,
         );
+        assistant.swap_window(&mut w.assistant);
         // The comment panel's state (the selected card and the comment and reply drafts) is the shown document's, not the
         // window's: it stays through the swap, and `carry_document_state` parks it with its document and brings back the
         // arriving one's, as production did with its app-wide drafts. Swapped with the canvas, the switch would park the

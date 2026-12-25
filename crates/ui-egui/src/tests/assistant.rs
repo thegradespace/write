@@ -352,10 +352,15 @@ fn a_suggestion_replaces_its_words_even_when_typing_does_not_replace_a_selection
 #[test]
 fn answers_about_one_document_never_land_in_another() {
     let (mut a, _) = app_with("I will recieve it.", CHECK);
-    // Asked here, sent after switching to a new document: the question is dropped.
+    // Asked here: the new document's window starts without the question.
     assistant::ask(&mut a, Task::Check, None);
+    let planned = a.assistant.planned.clone();
+    assert!(planned.is_some());
     a.run("file.new", json!({})).unwrap();
     a.run("text.insert", json!({"text": "I will recieve it too."})).unwrap();
+    assert!(a.assistant.planned.is_none(), "the new window has its own Assistant");
+    // A question about another document that is still in the pane is dropped, not sent.
+    a.assistant.planned = planned;
     assert!(!assistant::same_document(&mut a));
     assert!(a.assistant.planned.is_none(), "the question about the other document is gone");
 
@@ -974,4 +979,76 @@ fn a_long_answer_scrolls_to_its_buttons() {
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     assert!(text(h.state_mut()).contains("Paragraph 39 of"), "and the button works there");
+}
+
+/// Two windows, each on its own document: the Assistant's question, request and answer in one are untouched while the
+/// other is drawn, and each window has its own.
+#[test]
+fn each_window_keeps_its_own_assistant_question_and_answer() {
+    let (mut a, service) = app_with("I will recieve it.", CHECK);
+    let first = a.windows.shown();
+    a.assistant.input = "is this ready to send?".into();
+    assistant::ask(&mut a, Task::Check, None);
+    assert!(a.assistant.planned.is_some(), "the question before sending");
+
+    a.new_window();
+    let second = a.windows.shown();
+    a.run("file.new", json!({})).unwrap();
+    assert!(assistant::same_document(&mut a), "nothing here belongs to the other window");
+    assert!(a.assistant.planned.is_none() && a.assistant.input.is_empty(), "this window has its own Assistant");
+
+    a.show_window(first);
+    assert!(assistant::same_document(&mut a));
+    assert!(a.assistant.planned.is_some(), "the question is still there");
+    assert_eq!(a.assistant.input, "is this ready to send?");
+    assistant::confirm(&mut a, None);
+
+    // The answer comes while the other window is drawn, and waits for its own.
+    a.show_window(second);
+    for _ in 0..40 {
+        assistant::poll(&mut a);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(a.assistant.cards.is_empty());
+    a.show_window(first);
+    for _ in 0..400 {
+        assistant::poll(&mut a);
+        if a.assistant.running.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(assistant::same_document(&mut a));
+    assert_eq!(service.asked.lock().unwrap().len(), 1);
+    assert_eq!(a.assistant.cards.len(), 1, "the answer is on show in its window: {:?} {:?}", a.assistant.message, a.assistant.error);
+}
+
+/// The pane at rest asks for no redraws of its own, so an open Assistant does not keep the processor busy.
+#[test]
+fn the_pane_at_rest_does_not_keep_redrawing() {
+    for open in [false, true] {
+        let (mut a, _) = app_with("I will recieve it.", CHECK);
+        a.assistant.open = open;
+        let mut h = crate::test_harness::builder().with_size(egui::vec2(1200.0, 800.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            a,
+        );
+        for _ in 0..240 {
+            h.step();
+        }
+        let mut asked = 0;
+        let mut causes = std::collections::BTreeSet::new();
+        for _ in 0..60 {
+            h.step();
+            if h.output().viewport_output.values().any(|v| v.repaint_delay.is_zero()) {
+                asked += 1;
+                causes.extend(h.ctx.repaint_causes().iter().map(ToString::to_string));
+            }
+        }
+        assert!(asked < 10, "Assistant open: {open}: {asked} of 60 frames asked for another at once: {causes:#?}");
+    }
 }

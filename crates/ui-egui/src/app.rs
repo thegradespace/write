@@ -90,6 +90,8 @@ impl WordApp {
             equation_symbol_set,
             md_source_visit,
             more_colors,
+            // The pane below starts with a new window's empty question and answers.
+            assistant: _,
             tab,
             backstage,
             backstage_page,

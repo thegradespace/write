@@ -1094,13 +1094,18 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     let now = placed(&out.pages);
     // A pass that placed no page (a key's edit pass) is not a rest: clearing the places would make the pictures
     // that pass asks for the unsized ones, and the next pass's sized ones render all over again.
-    if !now.is_empty() && now == placed(&app.canvas.shown.pages) && now != app.canvas.settled_pages {
+    // The hidden measuring run draws nothing and has another size: recorded, it would make the next pass find the view
+    // moved and ask for one more frame, for ever.
+    let measuring = ui.is_sizing_pass();
+    if !measuring && !now.is_empty() && now == placed(&app.canvas.shown.pages) && now != app.canvas.settled_pages {
         app.canvas.settled_pages = now;
         // The pictures of the places just settled are made on the next pass.
         ui.ctx().request_repaint();
     }
-    app.canvas.shown =
-        ShownPages { rect: body_rect, pages: out.pages.clone(), laid: laid_rects(&out), view: view_rect, canvas: Some(out.canvas.response.id) };
+    if !measuring {
+        app.canvas.shown =
+            ShownPages { rect: body_rect, pages: out.pages.clone(), laid: laid_rects(&out), view: view_rect, canvas: Some(out.canvas.response.id) };
+    }
     if app.canvas.focus_pending && !app.modal_open() {
         let ctx = ui.ctx().clone();
         app.canvas.focus_page(&ctx);

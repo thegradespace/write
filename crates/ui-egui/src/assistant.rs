@@ -168,6 +168,66 @@ pub(crate) struct AssistantPane {
     pub pack_tools: std::path::PathBuf,
 }
 
+/// The pane's state that belongs to one window: what was typed, the question before sending, the request under way and
+/// the answers on show. Held here while another window is drawn. The service, the keys, what Options shows and the
+/// Coach's memory are the whole app's.
+#[derive(Default)]
+pub(crate) struct WindowAssistant {
+    input: String,
+    planned: Option<Planned>,
+    running: Option<Running>,
+    cards: Vec<Card>,
+    source: String,
+    optional_open: bool,
+    fixes: Vec<FixCard>,
+    fixes_tone: Option<Tone>,
+    memory_read: Option<u64>,
+    grow: Grow,
+    message: Option<String>,
+    error: Option<Error>,
+    idea: String,
+    about: Option<(u64, Scope)>,
+    join_next: bool,
+    lesson_topic: String,
+    lesson_for: String,
+    pack_saving: Option<Receiver<Result<crate::lesson_pack::Saved, String>>>,
+    pack_saved: Option<crate::lesson_pack::Saved>,
+}
+
+impl AssistantPane {
+    /// Exchanges the drawn window's part with `w`'s. Windows that shared it dropped each other's questions and answers,
+    /// as each is about its own document.
+    pub(crate) fn swap_window(&mut self, w: &mut WindowAssistant) {
+        macro_rules! swap {
+            ($($field:ident),* $(,)?) => {
+                let WindowAssistant { $($field),* } = w;
+                $(std::mem::swap(&mut self.$field, $field);)*
+            };
+        }
+        swap!(
+            input,
+            planned,
+            running,
+            cards,
+            source,
+            optional_open,
+            fixes,
+            fixes_tone,
+            memory_read,
+            grow,
+            message,
+            error,
+            idea,
+            about,
+            join_next,
+            lesson_topic,
+            lesson_for,
+            pack_saving,
+            pack_saved,
+        );
+    }
+}
+
 impl Default for AssistantPane {
     fn default() -> Self {
         Self {
