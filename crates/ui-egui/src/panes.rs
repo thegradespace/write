@@ -193,7 +193,14 @@ fn pane_body(app: &mut WordApp, ui: &mut Ui, pane: Pane) {
         // The hidden measuring run draws nothing: the pane takes the room it is given, whatever is in it.
         Pane::Assistant if ui.is_sizing_pass() => {}
         Pane::Assistant => {
-            egui::ScrollArea::vertical().id_salt("gs-assistant-scroll").auto_shrink([false, false]).show(ui, |ui| crate::assistant::show(app, ui));
+            // egui's fade at the edges shows as a dark band on the light theme.
+            ui.spacing_mut().scroll.fade.strength = 0.0;
+            egui::ScrollArea::vertical()
+                .id_salt("gs-assistant-scroll")
+                .auto_shrink([false, false])
+                // Room for the scroll bar, so that it doesn't lie over the boxes.
+                .content_margin(egui::Margin { right: 10, ..Default::default() })
+                .show(ui, |ui| crate::assistant::show(app, ui));
         }
     }
 }
