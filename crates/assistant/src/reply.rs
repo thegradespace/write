@@ -1,7 +1,7 @@
 //! Reading the service's answer. Replies are checked against the text that was sent, so a
 //! suggestion about words that are not in the document never reaches the page.
 
-use crate::{Error, Outcome, Request, Target, Task};
+use crate::{Error, Outcome, Request, Target, Task, Work};
 
 /// What a Check suggestion is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,6 +9,19 @@ pub enum Kind {
     Spelling,
     Grammar,
     Clearer,
+    /// Anything else the writer asked for.
+    Edit,
+    /// A missing or wrong punctuation mark.
+    Punctuation,
+    /// A capital that is missing or out of place.
+    Capital,
+}
+
+impl Kind {
+    /// An idea about the wording, not a mistake: the writer looks at these only if they want to.
+    pub fn optional(self) -> bool {
+        self == Self::Clearer
+    }
 }
 
 /// Assist: replace `original`, which is in the text at least once, with `replacement`. The
@@ -36,11 +49,10 @@ pub struct Fix {
 pub fn parse(request: &Request, reply: &str) -> Result<Outcome, Error> {
     let reply = reply.trim();
     match &request.task {
-        Task::Check => Ok(Outcome::Suggestions(suggestions(&request.text, reply)?)),
+        Task::Check => Ok(Outcome::Suggestions(suggestions(&request.text, reply)?.0)),
         Task::Shorten | Task::Plainer => non_empty(reply).map(|t| Outcome::Rewrite(unwrap_text(t))),
         Task::WriteUp(_) | Task::Ask(_) => non_empty(reply).map(|t| Outcome::Text(unwrap_text(t))),
-        Task::Instruct { target: Target::Blank, .. } => instructed(reply).map(drafted),
-        Task::Instruct { .. } => instructed(reply),
+        Task::Instruct { target, .. } => work(request, *target, reply).map(Outcome::Work),
         Task::Feedback(_) => Ok(Outcome::Fixes(fixes(&request.text, reply)?)),
         Task::Retone { fixes: before, .. } => Ok(Outcome::Fixes(retoned(before, reply)?)),
         Task::Grow { .. } => non_empty(reply).map(|t| Outcome::Question(first_line(t))),
@@ -49,32 +61,46 @@ pub fn parse(request: &Request, reply: &str) -> Result<Outcome, Error> {
     }
 }
 
-/// An instruction's reply: `<rewrite>…</rewrite>` or `<answer>…</answer>`, whichever comes
-/// first. Anything else, an unclosed tag or an empty one is a bad reply, so a half-read answer
-/// never becomes a change to the text.
-fn instructed(reply: &str) -> Result<Outcome, Error> {
-    let at = |tag: &str| reply.find(&format!("<{tag}>"));
-    let (tag, start) = match (at("rewrite"), at("answer")) {
-        (Some(r), Some(a)) if a < r => ("answer", a),
-        (Some(r), _) => ("rewrite", r),
-        (None, Some(a)) => ("answer", a),
-        (None, None) => return Err(Error::BadReply("neither a rewrite nor an answer".to_owned())),
-    };
-    let body = &reply[start + tag.len() + 2..];
-    let end = body.find(&format!("</{tag}>")).ok_or_else(|| Error::BadReply("unfinished".to_owned()))?;
-    let inner = non_empty(body[..end].trim())?;
-    Ok(if tag == "rewrite" { Outcome::Rewrite(unwrap_text(inner)) } else { Outcome::Text(unwrap_text(inner)) })
+/// An instruction's reply: `<answer>`, `<changes>`, `<rewrite>` and `<draft>`, one after another.
+/// A reply with none of them, or with one left open, is a bad reply, so half an answer never
+/// becomes a change to the text. Words outside the tags are ignored.
+fn work(request: &Request, target: Target, reply: &str) -> Result<Work, Error> {
+    let mut out = Work::default();
+    let mut found = false;
+    let mut rest = reply;
+    // The first tag to open, and then what follows its end: a tag named inside another is text.
+    while let Some((at, tag)) = ["answer", "changes", "rewrite", "draft"].iter().filter_map(|t| Some((rest.find(&format!("<{t}>"))?, *t))).min() {
+        let body = &rest[at + tag.len() + 2..];
+        let close = format!("</{tag}>");
+        let end = body.find(&close).ok_or_else(|| Error::BadReply("unfinished".to_owned()))?;
+        let inner = body[..end].trim();
+        rest = &body[end + close.len()..];
+        if inner.is_empty() {
+            continue;
+        }
+        found = true;
+        match tag {
+            "answer" if out.say.is_empty() => out.say = unwrap_text(inner),
+            "changes" => (out.changes, out.missed) = suggestions(&request.text, inner)?,
+            // An empty document has nothing to rewrite: what came is something new.
+            "rewrite" if target != Target::Blank => out.rewrite = Some(unwrap_text(inner)),
+            "rewrite" | "draft" => out.draft = Some(without_empty_lines(&unwrap_text(inner))),
+            _ => {}
+        }
+    }
+    if !found {
+        return Err(Error::BadReply("no answer".to_owned()));
+    }
+    // One kind of change at a time: separate changes are the easier to check.
+    if !out.changes.is_empty() {
+        out.rewrite = None;
+    }
+    Ok(out)
 }
 
-/// Something new for an empty line. There was no text to rewrite, so it is always text to insert,
-/// and its empty lines go: each would become an empty paragraph on the page.
-fn drafted(outcome: Outcome) -> Outcome {
-    match outcome {
-        Outcome::Rewrite(text) | Outcome::Text(text) => {
-            Outcome::Text(text.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n"))
-        }
-        other => other,
-    }
+/// Each empty line would become an empty paragraph on the page.
+fn without_empty_lines(text: &str) -> String {
+    text.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 fn non_empty(reply: &str) -> Result<&str, Error> {
@@ -104,14 +130,19 @@ fn field(item: &serde_json::Value, name: &str) -> String {
     item.get(name).and_then(serde_json::Value::as_str).unwrap_or_default().trim().to_owned()
 }
 
-fn suggestions(text: &str, reply: &str) -> Result<Vec<Suggestion>, Error> {
+/// The changes in `reply` that fit `text`, and how many did not.
+fn suggestions(text: &str, reply: &str) -> Result<(Vec<Suggestion>, usize), Error> {
     let mut out: Vec<Suggestion> = Vec::new();
+    let mut missed = 0;
     // Where each kept suggestion sits in the text, as the panel will find it: the first match.
     let mut taken: Vec<std::ops::Range<usize>> = Vec::new();
-    for item in array(reply)? {
+    for item in array(reply)?.iter().flat_map(by_paragraph) {
         let kind = match field(&item, "kind").to_lowercase().as_str() {
             "spelling" => Kind::Spelling,
             "grammar" => Kind::Grammar,
+            "punctuation" => Kind::Punctuation,
+            "capital" => Kind::Capital,
+            "edit" => Kind::Edit,
             _ => Kind::Clearer,
         };
         let (original, replacement) = (field(&item, "original"), field(&item, "replacement"));
@@ -119,18 +150,37 @@ fn suggestions(text: &str, reply: &str) -> Result<Vec<Suggestion>, Error> {
         if original.is_empty() || original == replacement {
             continue;
         }
-        let Some(start) = text.find(&original) else { continue };
+        // A change is found and made inside one paragraph.
+        let Some(start) = text.find(&original).filter(|_| !original.contains('\n')) else {
+            missed += 1;
+            continue;
+        };
         let replacement = same_apostrophes(text, &replacement);
         let (original, replacement, start) = take_space_before(text, original, replacement, start);
         let span = start..start + original.len();
         // Two suggestions about the same words cannot both be accepted: the first one wins.
         if taken.iter().any(|t| t.start < span.end && span.start < t.end) {
+            missed += 1;
             continue;
         }
         taken.push(span);
         out.push(Suggestion { kind, original, replacement, why: field(&item, "why") });
     }
-    Ok(out)
+    Ok((out, missed))
+}
+
+/// A change that runs over several paragraphs as one change for each, when it keeps them apart.
+fn by_paragraph(item: &serde_json::Value) -> Vec<serde_json::Value> {
+    let (original, replacement) = (field(item, "original"), field(item, "replacement"));
+    let (before, after): (Vec<&str>, Vec<&str>) = (original.lines().collect(), replacement.lines().collect());
+    if before.len() < 2 || before.len() != after.len() {
+        return vec![item.clone()];
+    }
+    before
+        .into_iter()
+        .zip(after)
+        .map(|(before, after)| serde_json::json!({"kind": field(item, "kind"), "why": field(item, "why"), "original": before, "replacement": after}))
+        .collect()
 }
 
 /// A replacement in the text's own apostrophes: a text written with curly ones gets curly ones,

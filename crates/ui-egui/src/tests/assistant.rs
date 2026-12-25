@@ -247,7 +247,12 @@ fn accept_all_applies_every_real_suggestion_with_no_leftovers() {
         settle(&mut a);
         let count = a.assistant.cards.len();
         assistant::accept_all(&mut a);
-        assert!(a.assistant.cards.is_empty(), "every suggestion fitted: {:?} of {count} left", a.assistant.cards);
+        let optional = |c: &Card| matches!(c, Card::Suggestion(s) if s.kind.optional());
+        assert!(a.assistant.cards.iter().all(optional), "every correction fitted: {:?} of {count} left", a.assistant.cards);
+        // The ideas are left for the writer, and each still fits.
+        while !a.assistant.cards.is_empty() {
+            assert!(assistant::accept(&mut a, 0), "{:?}", a.assistant.cards);
+        }
         let after = text(&mut a);
         assert!(!after.contains(" . ") && !after.contains("recieve"), "{after}");
     }
@@ -255,12 +260,16 @@ fn accept_all_applies_every_real_suggestion_with_no_leftovers() {
     let mut a = app_with_paragraphs(LIVE[2].0, LIVE[2].1);
     assistant::ask(&mut a, Task::Check, None);
     settle(&mut a);
-    assistant::accept_all(&mut a);
+    while !a.assistant.cards.is_empty() {
+        assert!(assistant::accept(&mut a, 0));
+    }
     assert!(text(&mut a).contains("by March. Nobody really knew"), "{}", text(&mut a));
     let mut a = app_with_paragraphs(LIVE[1].0, LIVE[1].1);
     assistant::ask(&mut a, Task::Check, None);
     settle(&mut a);
-    assistant::accept_all(&mut a);
+    while !a.assistant.cards.is_empty() {
+        assert!(assistant::accept(&mut a, 0));
+    }
     let after = text(&mut a);
     assert!(after.starts_with("\u{201c}It\u{2019}s a beautiful morning") && after.contains("12\u{a0}kg") && after.contains('\u{1F381}'), "{after}");
 }
@@ -431,6 +440,7 @@ fn changing_the_tone_rewords_the_same_notes_and_sends_only_the_notes() {
 }
 
 const CORRECTED: &str = "<rewrite>I will receive the parcel.</rewrite>";
+const WHOLE: &str = "<answer>Corrected.</answer><rewrite>Dear Sam, I will receive the parcel.\nBest wishes.</rewrite>";
 
 /// An app holding three paragraphs, a saved key, and a service that answers `reply`.
 fn three_paragraphs(reply: &str) -> (WordApp, Arc<Scripted>) {
@@ -463,7 +473,7 @@ fn go_with_a_selection_waits_for_send_then_accept_replaces_exactly_the_selection
     assert!(asked[0].contains("I will recieve teh parcel.") && !asked[0].contains("Keep this"), "only the selection is sent: {}", asked[0]);
     assert!(asked[0].contains("The writer's instruction: correct this"));
     assert!(
-        matches!(a.assistant.cards.as_slice(), [Card::Rewrite { original, replacement, .. }] if original == "I will recieve teh parcel." && replacement == "I will receive the parcel."),
+        matches!(a.assistant.cards.as_slice(), [Card::Suggestion(s)] if s.original == "I will recieve teh parcel." && s.replacement == "I will receive the parcel."),
         "{:?}",
         a.assistant.cards
     );
@@ -476,41 +486,147 @@ fn go_with_a_selection_waits_for_send_then_accept_replaces_exactly_the_selection
     assert_eq!(text(&mut a), before, "one undo takes the rewrite back");
 }
 
+const READY: &str = r#"<answer>Not yet. It needs two corrections first.</answer>
+<changes>[{"kind":"spelling","original":"recieve","replacement":"receive","why":"Spelling."},
+{"kind":"spelling","original":"teh parcel","replacement":"the parcel","why":"Spelling."}]</changes>"#;
+
+/// "Can this be sent?" reads the whole letter wherever the cursor is, brings the corrections with
+/// the answer, and only the corrections can reach the letter.
 #[test]
-fn go_with_nothing_selected_works_on_the_paragraph_the_cursor_is_in() {
-    let (mut a, service) = three_paragraphs(CORRECTED);
+fn asking_if_a_letter_is_ready_brings_the_corrections_and_never_puts_the_answer_in_it() {
+    let (mut a, service) = three_paragraphs(READY);
+    a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
     a.ui.assistant.ask_first = false;
-    caret_in(&mut a, 1, 4);
+    caret_in(&mut a, 0, 3);
     let before = text(&mut a);
-    a.assistant.input = "fix the spelling".into();
+    a.assistant.input = "can this be sent as is? or any corrections?".into();
     assistant::go(&mut a, None);
     settle(&mut a);
     let asked = service.asked.lock().unwrap().clone();
-    assert!(asked[0].contains("<text>\nI will recieve teh parcel.\n</text>"), "only the paragraph is sent: {}", asked[0]);
-    let [Card::Rewrite { task, scope, .. }] = a.assistant.cards.as_slice() else { panic!("{:?}", a.assistant.cards) };
-    assert!(matches!(task, Task::Instruct { target: Target::Paragraph, .. }));
-    assert!(matches!(scope, assistant::Scope::Paragraph { .. }));
-
-    assert!(assistant::accept(&mut a, 0));
-    assert_eq!(text(&mut a), "Dear Sam,\nI will receive the parcel.\nBest wishes.", "the other paragraphs are untouched");
-    a.run("edit.undo", json!({})).unwrap();
+    assert!(asked[0].contains("<text>\nDear Sam,\nI will recieve teh parcel.\nBest wishes.\n</text>"), "all of it is sent: {}", asked[0]);
+    assert!(asked[0].contains("<cursor>\nDear Sam,\n</cursor>"), "{}", asked[0]);
+    assert!(matches!(a.assistant.cards.as_slice(), [Card::Text { .. }, Card::Suggestion(_), Card::Suggestion(_)]), "{:?}", a.assistant.cards);
     assert_eq!(text(&mut a), before);
+
+    let mut h = harness(a);
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("Not yet.").is_some());
+    assert!(h.query_by_label("Insert below").is_none());
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Insert").is_none(), "an answer has no way into the letter");
+    assert!(h.query_by_label("Needs correcting · 2").is_some(), "the answer is not counted as a correction");
+    h.get_by_label("Accept all 2").click();
+    h.run_steps(3);
+    assert_eq!(text(h.state_mut()), "Dear Sam,\nI will receive the parcel.\nBest wishes.");
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(text(h.state_mut()), before, "one undo takes them all back");
+}
+
+/// A new version with the same paragraphs comes as one card for each line that changes.
+#[test]
+fn a_rewrite_is_offered_line_by_line_and_the_writer_can_keep_a_line() {
+    let (mut a, _) = three_paragraphs("<answer>Warmer.</answer><rewrite>Dearest Sam,\nI will recieve teh parcel.\nAll my love.</rewrite>");
+    a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
+    a.ui.assistant.ask_first = false;
+    a.assistant.input = "make it warmer".into();
+    assistant::go(&mut a, None);
+    settle(&mut a);
+    let mut h = harness(a);
+    h.run_steps(4);
+    assert!(h.query_by_label("Changes · 2").is_some());
+    h.query_all_by_label("Keep mine").next().unwrap().click();
+    h.run_steps(3);
+    h.get_by_label("Accept").click();
+    h.run_steps(3);
+    assert_eq!(text(h.state_mut()), "Dear Sam,\nI will recieve teh parcel.\nAll my love.");
+    assert!(h.query_by_label_contains("Warmer.").is_none(), "what was said goes with the last change");
+    assert!(h.query_by_label_contains("Nothing left to correct.").is_some());
 }
 
 #[test]
-fn the_question_before_sending_names_the_paragraph_and_counts_the_instruction() {
+fn a_correction_is_shown_in_its_sentence_with_only_the_changed_words_marked() {
+    let source = "Dear Rose,\nIt came on Tuesday. The children was playing with it. Thank you.";
+    let around = |words: &str| assistant::around(source, words);
+    assert_eq!(around("was"), ("The children ".into(), " playing with it.".into()));
+    assert_eq!(around("Dear Rose"), (String::new(), ",".into()));
+    assert_eq!(around("not there"), (String::new(), String::new()));
+    let (old, new) = assistant::difference("The children was playing", "The children were playing");
+    let run = |text: &str, changed| (text.to_owned(), changed);
+    assert_eq!(old, [run("The children ", false), run("was ", true), run("playing", false)]);
+    assert_eq!(new, [run("The children ", false), run("were ", true), run("playing", false)]);
+}
+
+/// Ideas are not mistakes: they are folded away, and Accept all never takes them.
+#[test]
+fn optional_ideas_are_folded_and_left_out_of_accept_all() {
+    let reply = r#"<answer>Not yet.</answer><changes>[{"kind":"spelling","original":"recieve","replacement":"receive","why":"x"},
+{"kind":"spelling","original":"teh","replacement":"the","why":"x"},{"kind":"optional","original":"Best wishes","replacement":"With love","why":"x"}]</changes>"#;
+    let (mut a, _) = three_paragraphs(reply);
+    a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
+    a.ui.assistant.ask_first = false;
+    a.assistant.input = "any corrections?".into();
+    assistant::go(&mut a, None);
+    settle(&mut a);
+    let mut h = harness(a);
+    h.run_steps(4);
+    assert_eq!(h.query_all_by_label("Keep mine").count(), 2, "the idea is folded away");
+    h.get_by_label("Accept all 2").click();
+    h.run_steps(3);
+    assert_eq!(text(h.state_mut()), "Dear Sam,\nI will receive the parcel.\nBest wishes.");
+    h.get_by_label("Show").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Optional").is_some());
+    assert_eq!(h.query_all_by_label("Keep mine").count(), 1);
+}
+
+/// Changes that make a selection longer still leave the ones near its end inside it.
+#[test]
+fn every_correction_in_a_selection_can_be_accepted_when_the_text_grows() {
+    let reply = r#"<answer>Two.</answer><changes>[{"kind":"edit","original":"parcel","replacement":"enormous brown paper parcel","why":"x"},
+{"kind":"spelling","original":"tomorow","replacement":"tomorrow","why":"Spelling."}]</changes>"#;
+    for backwards in [false, true] {
+        let (mut a, _) = app_with("", reply);
+        a.run("text.insert", json!({"text": "Keep this. A parcel comes tomorow Keep that.", "raw": true})).unwrap();
+        a.ui.assistant.ask_first = false;
+        if backwards {
+            select(&mut a, 33, 11)
+        } else {
+            select(&mut a, 11, 33)
+        }
+        assert_eq!(a.session.selected_text(), "A parcel comes tomorow");
+        a.assistant.input = "correct this".into();
+        assistant::go(&mut a, None);
+        settle(&mut a);
+        assistant::accept_all(&mut a);
+        assert_eq!(text(&mut a).trim_end(), "Keep this. A enormous brown paper parcel comes tomorrow Keep that.", "backwards: {backwards}");
+    }
+}
+
+#[test]
+fn the_question_before_sending_says_the_whole_document_goes_and_counts_the_instruction() {
     let (mut a, _) = three_paragraphs(CORRECTED);
     caret_in(&mut a, 1, 0);
     a.assistant.input = "correct this".into();
     assistant::go(&mut a, None);
     let asked = assistant::sending(a.assistant.planned.as_ref().unwrap());
-    // Five words of paragraph and two of instruction.
-    assert!(asked.contains("the paragraph your cursor is in") && asked.contains("7 words"), "{asked}");
+    // Nine words of letter and two of instruction.
+    assert!(asked.contains("the whole document") && asked.contains("11 words"), "{asked}");
+}
+
+/// A change for words that are not in the letter is left out, and the pane says so.
+#[test]
+fn a_correction_that_does_not_fit_is_said_not_hidden() {
+    let (mut a, _) =
+        three_paragraphs(r#"<answer>One.</answer><changes>[{"kind":"edit","original":"not there","replacement":"x","why":"?"}]</changes>"#);
+    a.ui.assistant.ask_first = false;
+    a.assistant.input = "correct this".into();
+    assistant::go(&mut a, None);
+    settle(&mut a);
+    assert!(a.assistant.message.as_deref().is_some_and(|m| m.contains("left out")), "{:?}", a.assistant.message);
 }
 
 #[test]
 fn a_request_about_the_whole_document_rewrites_all_of_it() {
-    let reply = "<rewrite>Dear Sam,\nI will receive the parcel.\nBest wishes.</rewrite>";
+    let reply = "<rewrite>Dear Sam, I will receive the parcel.\nBest wishes.</rewrite>";
     let (mut a, service) = three_paragraphs(reply);
     a.ui.assistant.ask_first = false;
     caret_in(&mut a, 0, 0);
@@ -521,14 +637,14 @@ fn a_request_about_the_whole_document_rewrites_all_of_it() {
     assert!(service.asked.lock().unwrap()[0].contains("Best wishes."), "the whole document is sent");
     assert!(matches!(a.assistant.cards.as_slice(), [Card::Rewrite { scope: assistant::Scope::Whole { .. }, .. }]), "{:?}", a.assistant.cards);
     assert!(assistant::accept(&mut a, 0));
-    assert_eq!(text(&mut a), "Dear Sam,\nI will receive the parcel.\nBest wishes.");
+    assert_eq!(text(&mut a), "Dear Sam, I will receive the parcel.\nBest wishes.");
     a.run("edit.undo", json!({})).unwrap();
     assert_eq!(text(&mut a), before, "one undo restores every paragraph");
 }
 
 #[test]
 fn a_rewrite_whose_text_moved_on_is_refused_and_says_so() {
-    let (mut a, _) = three_paragraphs(CORRECTED);
+    let (mut a, _) = three_paragraphs(WHOLE);
     a.ui.assistant.ask_first = false;
     caret_in(&mut a, 1, 0);
     a.assistant.input = "correct this".into();
@@ -538,10 +654,10 @@ fn a_rewrite_whose_text_moved_on_is_refused_and_says_so() {
     caret_in(&mut a, 1, 0);
     a.run("text.insert", json!({"text": "So, "})).unwrap();
     let edited = text(&mut a);
-    assert!(!assistant::accept(&mut a, 0));
+    assert!(!assistant::accept(&mut a, 1));
     assert_eq!(text(&mut a), edited, "nothing was changed");
     assert_eq!(a.assistant.message.as_deref(), Some("This part of the document has changed. Run the check again."));
-    assert_eq!(a.assistant.cards.len(), 1);
+    assert_eq!(a.assistant.cards.len(), 2);
 }
 
 #[test]
@@ -560,7 +676,7 @@ fn a_question_with_nothing_selected_is_answered_about_the_whole_document() {
 
 #[test]
 fn a_rewrite_that_changes_nothing_shows_no_card() {
-    let (mut a, _) = three_paragraphs("<rewrite>Best wishes.</rewrite>");
+    let (mut a, _) = three_paragraphs("<rewrite>Dear Sam,\nI will recieve teh parcel.\nBest wishes.</rewrite>");
     a.ui.assistant.ask_first = false;
     caret_in(&mut a, 2, 0);
     a.assistant.input = "correct this".into();
@@ -570,21 +686,23 @@ fn a_rewrite_that_changes_nothing_shows_no_card() {
     assert_eq!(a.assistant.message.as_deref(), Some("Nothing to change."));
 }
 
+/// With a table in it the document can't be replaced in one go, so separate corrections are asked for.
 #[test]
-fn a_whole_document_rewrite_is_refused_when_tables_would_be_lost() {
-    let (mut a, service) = three_paragraphs(CORRECTED);
+fn a_document_with_a_table_is_corrected_in_places() {
+    let (mut a, service) = three_paragraphs(READY);
     a.ui.assistant.ask_first = false;
     a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
     a.assistant.input = "correct the whole document".into();
     assistant::go(&mut a, None);
-    assert_eq!(a.assistant.sent, 0);
-    assert!(a.assistant.message.as_deref().is_some_and(|m| m.contains("tables")), "{:?}", a.assistant.message);
-    assert!(service.asked.lock().unwrap().is_empty());
+    settle(&mut a);
+    assert!(service.systems.lock().unwrap()[0].contains("do not use <rewrite>"));
+    assistant::accept_all(&mut a);
+    assert!(text(&mut a).contains("I will receive the parcel."), "{}", text(&mut a));
 }
 
 #[test]
 fn the_pane_shows_go_and_a_send_card_and_accept_lands_in_the_document() {
-    let (mut a, _) = three_paragraphs(CORRECTED);
+    let (mut a, _) = three_paragraphs(WHOLE);
     a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
     caret_in(&mut a, 1, 2);
     a.assistant.input = "correct this".into();
@@ -608,7 +726,7 @@ fn the_pane_shows_go_and_a_send_card_and_accept_lands_in_the_document() {
     assert!(h.query_all_by_label("Suggested rewrite").next().is_some(), "the rewrite card is on show");
     h.get_by_label("Accept").click();
     h.run_steps(3);
-    assert_eq!(text(h.state_mut()), "Dear Sam,\nI will receive the parcel.\nBest wishes.");
+    assert_eq!(text(h.state_mut()), "Dear Sam, I will receive the parcel.\nBest wishes.");
 }
 
 const KINDS: &str = r#"[{"title":"Opening","note":"Say why it matters first.","quote":"recieve the parcel","kind":"purpose"},
@@ -743,7 +861,7 @@ fn the_lesson_pack_card_shows_the_plan_and_where_it_was_saved() {
     assert!(h.query_by_label("Open worksheet").is_some() && h.query_by_label("Save lesson pack").is_none());
 }
 
-const LETTER: &str = "<answer>Dear Dad,\n\nThank you for everything.\n\nWith love,\n[your name]</answer>";
+const LETTER: &str = "<draft>Dear Dad,\n\nThank you for everything.\n\nWith love,\n[your name]</draft>";
 const ASKED: &str = "Writing a letter to my Dad, thanking him for all his support";
 
 #[test]
@@ -782,19 +900,19 @@ fn go_in_an_empty_document_writes_something_new_and_insert_puts_it_on_the_page()
 }
 
 #[test]
-fn go_on_an_empty_line_sends_the_document_as_background_and_fills_that_line() {
-    let (mut a, service) = app_with("", "<rewrite>See you on Friday.</rewrite>");
+fn go_on_an_empty_line_sends_the_document_and_fills_that_line() {
+    let (mut a, service) = app_with("", "<draft>See you on Friday.</draft>");
     a.run("text.insert", json!({"text": "Dear Sam,\n\nBest wishes.", "raw": true, "paragraphs": true})).unwrap();
     caret_in(&mut a, 1, 0);
     a.assistant.input = "write a line saying I'll see him on Friday".into();
     assistant::go(&mut a, None);
     let asked = assistant::sending(a.assistant.planned.as_ref().unwrap());
-    assert!(asked.contains("the whole document as background"), "{asked}");
+    assert!(asked.contains("the whole document"), "{asked}");
     assistant::confirm(&mut a, None);
     settle(&mut a);
     assert!(service.asked.lock().unwrap()[0].contains("Best wishes."));
-    assert!(service.systems.lock().unwrap()[0].contains("empty line"));
-    assert!(matches!(a.assistant.cards.as_slice(), [Card::Text { text, .. }] if text == "See you on Friday."), "{:?}", a.assistant.cards);
+    assert!(service.asked.lock().unwrap()[0].contains("on an empty line"));
+    assert!(matches!(a.assistant.cards.as_slice(), [Card::Draft { text, .. }] if text == "See you on Friday."), "{:?}", a.assistant.cards);
 }
 
 #[test]
@@ -831,11 +949,11 @@ fn a_long_answer_scrolls_to_its_buttons() {
     let (mut a, _) = app_with("Dear Dad,", "");
     a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
     a.assistant.cards =
-        vec![Card::Text { task: Task::Instruct { instruction: "write a letter".into(), target: Target::Paragraph }, text: long.join("\n") }];
+        vec![Card::Draft { task: Task::Instruct { instruction: "write a letter".into(), target: Target::Document }, text: long.join("\n") }];
     let mut h = harness(a);
     h.run_steps(4);
     let window = h.ctx.content_rect();
-    let start = h.get_by_label("Insert below").rect();
+    let start = h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").rect();
     assert!(start.top() > window.bottom(), "the answer is longer than the pane: {start:?}");
     let over = h.get_by_label_contains("Paragraph 0 of").rect().center();
     h.event(egui::Event::PointerMoved(over));
@@ -848,12 +966,12 @@ fn a_long_answer_scrolls_to_its_buttons() {
     let end = h.get_by_label_contains("Plans a slide deck").rect();
     assert!(end.height() > 20.0 && end.bottom() <= window.bottom(), "the pane scrolled to its end: {end:?} in {window:?}");
     for _ in 0..80 {
-        if h.get_by_label("Insert below").rect().top() > window.top() + 200.0 {
+        if h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").rect().top() > window.top() + 200.0 {
             break;
         }
         wheel(&mut h, 60.0);
     }
-    h.get_by_label("Insert below").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     assert!(text(h.state_mut()).contains("Paragraph 39 of"), "and the button works there");
 }

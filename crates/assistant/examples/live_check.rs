@@ -55,6 +55,7 @@ fn sample(name: &str) -> String {
         "blank" => "   ".to_owned(),
         "essay-p1" => sample("essay").split("\n\n").nth(1).unwrap().to_owned(),
         "letter-clumsy" => sample("letter").split("\n\n").nth(3).unwrap().to_owned(),
+        "clean" => "Dear Aunt Rose,\nThank you for the present you sent last week. It arrived on Tuesday.\nThe children were playing with it all weekend.\nWe hope to see you in February, if the trains are running.\nWith love,\nSam".to_owned(),
         "idea" => "A short piece about my grandmother's bakery closing after forty years.".to_owned(),
         _ => std::fs::read_to_string(samples().join(format!("{name}.txt"))).unwrap().trim_end().to_owned(),
     }
@@ -90,6 +91,19 @@ fn cases() -> Vec<Case> {
     add("ask-letter-missing", "letter", Task::Ask("what time does the opening start?".to_owned()));
     // What the Assistant box sends for "correct the whole letter" with nothing selected.
     add("instruct-correct-letter", "letter", Task::Instruct { instruction: "Correct the whole letter.".to_owned(), target: Target::Document });
+    // A question about a finished letter: the corrections must come with the answer.
+    add(
+        "instruct-ready-to-send",
+        "letter",
+        Task::Instruct { instruction: "can this be sent as is? or any corrections?".to_owned(), target: Target::Document },
+    );
+    // Nothing is wrong with this one, so nothing should be changed.
+    add(
+        "instruct-ready-clean",
+        "clean",
+        Task::Instruct { instruction: "can this be sent as is? or any corrections?".to_owned(), target: Target::Document },
+    );
+    add("instruct-warmer", "clean", Task::Instruct { instruction: "make it a bit warmer".to_owned(), target: Target::Document });
     // "Writing a letter to my Dad…" typed in an empty document.
     add(
         "draft-letter",
@@ -253,6 +267,11 @@ fn outcome_json(outcome: &Outcome) -> Value {
         })).collect::<Vec<_>>()}),
         Outcome::Rewrite(t) => json!({"rewrite": t}),
         Outcome::Text(t) => json!({"text": t}),
+        Outcome::Work(w) => {
+            json!({"say": w.say, "missed": w.missed, "rewrite": w.rewrite, "draft": w.draft, "changes": w.changes.iter().map(|s| json!({
+            "kind": format!("{:?}", s.kind), "original": s.original, "replacement": s.replacement, "why": s.why
+        })).collect::<Vec<_>>()})
+        }
         Outcome::Fixes(f) => json!({"fixes": f.iter().map(|f| json!({"title": f.title, "note": f.note, "quote": f.quote})).collect::<Vec<_>>()}),
         Outcome::Question(q) => json!({"question": q}),
         Outcome::Pack(p) => {
@@ -362,9 +381,11 @@ fn quality(name: &str, sample_name: &str, request: &Request, raw: &str, result: 
         (Task::Instruct { .. }, Ok(outcome)) => {
             let expect: Value = serde_json::from_str(&std::fs::read_to_string(samples().join("expect.json")).unwrap()).unwrap();
             let e = &expect[sample_name];
-            let Outcome::Rewrite(r) = outcome else {
-                return json!({"rewrite": false, "words": raw.split_whitespace().count()});
-            };
+            let Outcome::Work(work) = outcome else { return json!({"case": name}) };
+            // The text as it would be with everything accepted.
+            let r =
+                work.rewrite.clone().unwrap_or_else(|| work.changes.iter().fold(text.to_owned(), |t, c| t.replacen(&c.original, &c.replacement, 1)));
+            let r = &r;
             // Each planted mistake should be gone and its fix in place; British spellings stay.
             let planted: Vec<(String, String)> = e["planted"]
                 .as_array()
@@ -373,7 +394,7 @@ fn quality(name: &str, sample_name: &str, request: &Request, raw: &str, result: 
             let left: Vec<&String> = planted.iter().map(|(w, _)| w).filter(|w| r.contains(w.as_str())).collect();
             let uk_changed: Vec<&str> =
                 e["keep"].as_array().map(|a| a.iter().filter_map(Value::as_str).filter(|w| !r.contains(w)).collect()).unwrap_or_default();
-            json!({"rewrite": true, "words_before": text.split_whitespace().count(), "words_after": r.split_whitespace().count(),
+            json!({"say": work.say, "changes": work.changes.len(), "missed": work.missed, "rewrite": work.rewrite.is_some(), "draft": work.draft, "words_before": text.split_whitespace().count(), "words_after": r.split_whitespace().count(),
                    "paragraphs_before": text.split('\n').filter(|l| !l.trim().is_empty()).count(),
                    "paragraphs_after": r.split('\n').filter(|l| !l.trim().is_empty()).count(),
                    "planted_left": left, "uk_changed": uk_changed, "markdown": r.contains("**") || r.contains("# ")})

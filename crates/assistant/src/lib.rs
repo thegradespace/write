@@ -89,8 +89,8 @@ pub enum Task {
     WriteUp(String),
     /// Assist: an answer to a question about the text.
     Ask(String),
-    /// Assist: whatever the writer typed, about `target`. The service either answers (a question,
-    /// or new text to write) or rewrites the whole text that was sent.
+    /// Assist: whatever the writer typed, about `target`. The service says something to the writer
+    /// and, when it is wanted, gives changes, a rewrite or something new ([`Work`]).
     Instruct { instruction: String, target: Target },
     /// Coach: the three fixes that matter most, as notes.
     Feedback(Tone),
@@ -118,50 +118,15 @@ impl Task {
 pub enum Target {
     /// The writer's selection.
     Selection,
-    /// The paragraph the cursor is in.
-    Paragraph,
-    /// The whole document.
+    /// The whole document: nothing is selected. [`Request::near`] says where the cursor is.
     Document,
-    /// Nothing: the cursor is on an empty line, so the writer wants something new there. What is
-    /// sent is the rest of the document, as background, and may be empty.
+    /// Nothing: the document is empty, so the writer wants something new.
     Blank,
 }
 
 /// The longest document an instruction may rewrite whole, in words. A longer one is too slow to
 /// come back and too much to check in one card; the writer selects a part instead.
 pub const MAX_REWRITE_WORDS: usize = 3000;
-
-/// Whether `instruction` is about the whole document ("correct the whole thing", "check the
-/// entire letter") rather than the part the cursor is in.
-pub fn about_whole_document(instruction: &str) -> bool {
-    let lower = format!(" {} ", instruction.to_lowercase());
-    const WHOLE: [&str; 12] = [
-        " whole ",
-        " entire ",
-        " entirely",
-        " all of it",
-        " everything",
-        " throughout",
-        " every paragraph",
-        " all paragraphs",
-        " all the text",
-        " the document",
-        " this document",
-        " the full ",
-    ];
-    WHOLE.iter().any(|w| lower.contains(w))
-}
-
-/// Whether `instruction` reads as a question about the text ("what is the main argument?")
-/// rather than something to do to it ("can you make this shorter?"). With nothing selected, a
-/// question is about the whole document.
-pub fn is_question(instruction: &str) -> bool {
-    let trimmed = instruction.trim();
-    let first = trimmed.split_whitespace().next().unwrap_or_default().to_lowercase();
-    const ASKS: [&str; 7] = ["can", "could", "would", "will", "please", "may", "pls"];
-    const QUESTIONS: [&str; 12] = ["what", "what's", "whats", "why", "how", "who", "when", "where", "which", "summarise", "summarize", "explain"];
-    QUESTIONS.contains(&first.as_str()) || (trimmed.ends_with('?') && !ASKS.contains(&first.as_str()))
-}
 
 /// A task and the text it is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,12 +136,18 @@ pub struct Request {
     /// Feedback only: how often each kind of problem came up in this writer's earlier reads, as
     /// counts. Empty when the writer has turned the Coach's memory off or has no earlier reads.
     pub history: Vec<memory::Trend>,
+    /// An instruction with nothing selected: the paragraph the cursor is in, empty on an empty
+    /// line, so that "this paragraph" and "here" mean something.
+    pub near: Option<String>,
+    /// Whether a new version of the whole text could go back in its place. When it could not (the
+    /// document is long, or has tables or pictures), an instruction is done as separate changes.
+    pub rewritable: bool,
 }
 
 impl Request {
     /// A request with no history.
     pub fn new(task: Task, text: impl Into<String>) -> Self {
-        Self { task, text: text.into(), history: Vec::new() }
+        Self { task, text: text.into(), history: Vec::new(), near: None, rewritable: true }
     }
 }
 
@@ -188,9 +159,10 @@ pub enum Outcome {
     /// Shorten, Plainer and an instruction that changes the text: a new version of the whole text
     /// that was sent.
     Rewrite(String),
-    /// Write-up, Ask and an instruction that is answered: text to read, insert below or copy.
-    /// Never replaces anything by itself.
+    /// Write-up and Ask: text to read or copy.
     Text(String),
+    /// What an instruction brought.
+    Work(Work),
     /// Coach feedback: notes only.
     Fixes(Vec<Fix>),
     /// Coach Grow: one question for the writer.
@@ -199,6 +171,22 @@ pub enum Outcome {
     Pack(pack::Pack),
     /// Ping: the service answered.
     Connected,
+}
+
+/// An instruction's reply. What the service says to the writer and what may go into the document
+/// are separate, so its remarks can never be put on the page.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Work {
+    /// Said to the writer. To read only.
+    pub say: String,
+    /// Separate changes to the text, each to accept on its own.
+    pub changes: Vec<Suggestion>,
+    /// Changes the reply gave for words that are not in the text, so they are left out.
+    pub missed: usize,
+    /// A new version of the whole text that was sent.
+    pub rewrite: Option<String>,
+    /// Something new for the document.
+    pub draft: Option<String>,
 }
 
 /// Why a request gave nothing.

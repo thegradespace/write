@@ -60,35 +60,49 @@ Suggestions must not overlap: no word of the text may be in two \"original\" val
 The replacement must fit exactly where the original was: keep the spaces and punctuation around it, and use the same quotation marks and apostrophes as the text (curly or straight). \
 To split a sentence, include the word before the split in \"original\".";
 
-/// How an instruction's reply is laid out, so it can be read without guessing.
-pub const INSTRUCT_FORMAT: &str = "Reply in exactly one of two forms, with nothing before or after it. \
-If the writer wants the text changed (corrected, rewritten, shortened, reworded, translated, made more formal and so on), \
-reply with the complete new version of the whole text between <rewrite> and </rewrite>. \
-Otherwise (a question, or something new to write), reply with the answer or the new text between <answer> and </answer>.";
+/// How an instruction's reply is laid out, so it can be read without guessing. What is said to the
+/// writer and what goes into the document are in different tags.
+pub const INSTRUCT_FORMAT: &str = "Reply with an <answer> first and then, only when it is wanted, one other part. Write nothing outside the tags. \
+<answer>...</answer> is what you say to the writer. It is shown beside the document and never becomes part of it. Changes and rewrites are only offered, and the writer accepts or refuses each one, so never say that you have made or fixed anything. \
+Keep it to one or two short sentences, or as long as a question needs. Plain paragraphs, no Markdown, in the language the writer typed in. \
+Then at most one of these three: \
+(1) <changes>...</changes> corrects or edits the text in places. It holds a JSON array with no code fence. Each item is an object with four string fields: \
+\"kind\" (\"spelling\", \"grammar\", \"punctuation\" or \"capital\" for a mistake, \"edit\" for a change the writer asked for, \"optional\" for an idea that is not a mistake), \
+\"original\" (the exact words from the text, copied character for character, long enough to be found only once, and never running from one paragraph into the next), \
+\"replacement\" (what to put in their place) and \"why\" (one short sentence). \
+(2) <rewrite>...</rewrite> is the complete new version of the whole text. Use it only when most sentences change or paragraphs have to move. \
+(3) <draft>...</draft> is something new for the document, such as a letter or another paragraph. \
+It holds only words that belong in the finished piece. Never put a remark about the text, advice, a verdict or an explanation in a draft or a rewrite: those go in the answer.";
 
-/// What a rewrite from an instruction may change.
-pub const INSTRUCT_REWRITE: &str = "In a rewrite, change only what the writer asks for and keep everything else as the writer wrote it: \
+/// What the writer can count on, whatever they typed.
+pub const INSTRUCT_CONDUCT: &str = "Read all of the text before you reply. \
+When the writer asks for corrections, a check, or whether the text is right, ready or can be sent, look for every mistake in spelling, grammar and punctuation and anything missing or out of place, \
+and give the correction for each one in this same reply, as changes. \
+Never say that something is wrong or could be better without giving the change that puts it right, and never tell the writer to make a change themselves or to ask again. \
+The answer must agree with the changes: if there are any, say how many corrections it needs first. If nothing is wrong, say so plainly and give no changes. \
+Do not offer improvements of style or taste unless the writer asks for them. When the writer asks for corrections and a sentence is correct but hard to follow, you may give at most two \"optional\" changes; they are shown apart from the mistakes, so do not count or mention them in the answer. Do not add anything to the text that the writer did not ask for. \
+A question that is not about changing the text needs only the answer. If it cannot be answered from the text, say so.";
+
+/// What changes and a rewrite may touch.
+pub const INSTRUCT_REWRITE: &str = "In changes or a rewrite, change only what the writer asks for and keep everything else as the writer wrote it: \
 their voice, word choices, tone, names and facts. \
 When asked to correct the text, fix spelling, grammar and punctuation, plus anything else the writer names, and nothing more. \
-Keep the paragraph breaks where they are unless the writer asks otherwise, one paragraph per line. Do not use Markdown.";
+In a rewrite, keep the paragraph breaks where they are unless the writer asks otherwise, one paragraph per line. Do not use Markdown.";
 
-/// What to do when the cursor is on an empty line: write something new there.
-pub const DRAFT: &str = "The writer's cursor is on an empty line and they want something written there. \
-Write what they ask for, complete and ready to use. If they describe a piece of writing (\"a letter to my dad\") instead of giving an order, write that piece. \
+/// Something new for the document.
+pub const DRAFT: &str = "When the writer asks for something new, write it complete and ready to use, as a draft. \
+If they describe a piece of writing (\"a letter to my dad\") instead of giving an order, write that piece. \
 Do not repeat what the text already says. \
 Write in the language the writer typed in, with British spelling for English unless the text or the request uses American spelling. \
-Keep to any length or form the writer names. A letter or an email has its greeting and its ending. \
+Keep to any length or form the writer names. A letter or an email has its greeting and its ending, unless the text already has them. \
 Never invent a name, date, event or other detail: where the piece needs one the writer has not given, put a short placeholder in square brackets, such as [your name]. \
-If they ask a question instead, answer it briefly. \
-If they ask for a change to words that are already in the text, do not make it: say in one sentence that they should select those words, or put the cursor in that paragraph, and ask again. \
-Reply between <answer> and </answer>, with nothing before or after it: one paragraph per line, no empty lines and no Markdown.";
+One paragraph per line, no empty lines and no Markdown.";
 
 fn target_line(target: Target) -> &'static str {
     match target {
         Target::Selection => "The text is the part of the document the writer selected.",
-        Target::Paragraph => "The text is the paragraph the writer's cursor is in.",
-        Target::Document => "The text is the writer's whole document.",
-        Target::Blank => "The text is the rest of the writer's document, for background only. It may be empty.",
+        Target::Document => "The text is the writer's whole document. Unless they point at one part, the instruction is about all of it.",
+        Target::Blank => "The writer's document is empty.",
     }
 }
 
@@ -102,9 +116,9 @@ pub fn build(request: &Request) -> Prompt {
     match &request.task {
         Task::Check => Prompt {
             system: format!(
-                "{ASSIST}\n\nFind spelling mistakes, grammar mistakes, and at most three places where the wording is unclear. \
+                "{ASSIST}\n\nFind every mistake in spelling, grammar, punctuation and capital letters, and at most three places where the wording is unclear. \
 Reply with a JSON array only, with no code fence. Each item is an object with four string fields: \
-\"kind\" (\"spelling\", \"grammar\" or \"clearer\"), \
+\"kind\" (\"spelling\", \"grammar\", \"punctuation\", \"capital\", or \"optional\" for unclear wording that is not a mistake), \
 \"original\" (the exact words from the text, copied character for character, long enough to be found only once), \
 \"replacement\" (what to put in their place) and \"why\" (one short sentence, written in the language of the text). \
 {CHECK_SPANS} \
@@ -145,23 +159,30 @@ If the text does not hold the answer, say so.\n{PLAIN_WRITING}"
             user: format!("{text}\n\nQuestion: {question}"),
             effort: Effort::Medium,
         },
-        Task::Instruct { instruction, target: Target::Blank } => Prompt {
-            system: format!("{ASSIST}\n\n{} {DRAFT}\n{PLAIN_WRITING}", target_line(Target::Blank)),
-            user: format!("{text}\n\nThe writer's instruction: {instruction}"),
-            effort: Effort::Medium,
-        },
-        Task::Instruct { instruction, target } => Prompt {
-            system: format!(
-                "{ASSIST}\n\nThe writer has typed an instruction or a question about the text. {} \
-{INSTRUCT_FORMAT}\n{INSTRUCT_REWRITE}\n\
-An answer is brief and direct, in plain paragraphs without Markdown, in the language the writer typed in. \
-If a question cannot be answered from the text, say so in the answer.\n{PLAIN_WRITING}\n\
+        Task::Instruct { instruction, target } => {
+            let whole = if request.rewritable {
+                ""
+            } else {
+                " The document is too long, or has tables or pictures, for a new version of all of it, so do not use <rewrite>: give changes instead."
+            };
+            let cursor = match request.near.as_deref().map(str::trim) {
+                None => String::new(),
+                Some("") => "\n\nThe writer's cursor is on an empty line in the text. A draft goes there.".to_owned(),
+                Some(near) => format!(
+                    "\n\nThe writer's cursor is in this paragraph of the text, which is what \"this paragraph\" and \"here\" mean:\n<cursor>\n{near}\n</cursor>\nA draft goes after it."
+                ),
+            };
+            Prompt {
+                system: format!(
+                    "{ASSIST}\n\nThe writer has typed an instruction or a question. {}{whole}\n\
+{INSTRUCT_FORMAT}\n{INSTRUCT_CONDUCT}\n{CHECK_SPANS}\n{INSTRUCT_REWRITE}\n{DRAFT}\n{PLAIN_WRITING}\n\
 In a correction or any other change to the writer's text, these rules apply only to the words you have to add.",
-                target_line(*target)
-            ),
-            user: format!("{text}\n\nThe writer's instruction: {instruction}"),
-            effort: Effort::Medium,
-        },
+                    target_line(*target)
+                ),
+                user: format!("{text}{cursor}\n\nThe writer's instruction: {instruction}"),
+                effort: Effort::Medium,
+            }
+        }
         Task::Feedback(tone) => Prompt {
             system: format!(
                 "{COACH}\n{COACH_RULE}\n\n{FEEDBACK_CHOICE}\n\

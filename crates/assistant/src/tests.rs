@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use crate::prompt::{self, COACH_RULE, Effort};
-use crate::{Error, Kind, Outcome, Provider, Request, Secret, Target, Task, Tone, Transport, about_whole_document, ideas, is_question, run};
+use crate::{Error, Kind, Outcome, Provider, Request, Secret, Target, Task, Tone, Transport, Work, ideas, run};
 
 const TEXT: &str = "Their going to recieve the report on Friday. It was a very long day and everyone was tired.";
 
@@ -135,7 +135,7 @@ fn every_coach_prompt_forbids_writing_for_the_writer_and_no_assist_prompt_does()
         Task::Plainer,
         Task::WriteUp("x".to_owned()),
         Task::Ask("x".to_owned()),
-        Task::Instruct { instruction: "x".to_owned(), target: Target::Paragraph },
+        Task::Instruct { instruction: "x".to_owned(), target: Target::Document },
     ] {
         assert!(!task.is_coach());
         assert!(!prompt::build(&request(task.clone())).system.contains(COACH_RULE), "{task:?}");
@@ -403,11 +403,12 @@ fn instruct(instruction: &str, target: Target) -> Request {
 
 #[test]
 fn an_instruction_is_sent_with_the_text_fenced_and_says_what_the_text_is() {
-    let prompt = prompt::build(&instruct("correct this", Target::Paragraph));
+    let prompt = prompt::build(&instruct("correct this", Target::Document));
     assert!(prompt.user.starts_with("<text>\n") && prompt.user.contains(TEXT), "{}", prompt.user);
     assert!(prompt.user.ends_with("The writer's instruction: correct this"), "{}", prompt.user);
-    assert!(prompt.system.contains("the paragraph the writer's cursor is in"));
-    assert!(prompt.system.contains("<rewrite>") && prompt.system.contains("<answer>"), "the reply format is spelt out");
+    for tag in ["<answer>", "<changes>", "<rewrite>", "<draft>"] {
+        assert!(prompt.system.contains(tag), "the reply format is spelt out: {tag}");
+    }
     assert!(prompt.system.contains("spelling, grammar and punctuation"), "corrections are named");
     assert!(prompt.system.contains("voice"), "the writer's voice is kept");
     assert!(prompt::build(&instruct("x", Target::Selection)).system.contains("the writer selected"));
@@ -415,24 +416,65 @@ fn an_instruction_is_sent_with_the_text_fenced_and_says_what_the_text_is() {
     assert_eq!(prompt.effort, Effort::Medium);
 }
 
+fn worked(reply: &str, request: &Request) -> Work {
+    match run(&Fake::new(reply), Provider::Claude, Some(&key()), request) {
+        Ok(Outcome::Work(work)) => work,
+        other => panic!("{reply}: {other:?}"),
+    }
+}
+
 #[test]
-fn an_instruction_comes_back_as_a_rewrite_or_an_answer() {
-    let fake = Fake::new("<rewrite>\nThey are going to receive the report on Friday. It was a very long day and everyone was tired.\n</rewrite>");
-    assert_eq!(
-        run(&fake, Provider::Claude, Some(&key()), &instruct("correct it", Target::Selection)),
-        Ok(Outcome::Rewrite("They are going to receive the report on Friday. It was a very long day and everyone was tired.".to_owned()))
+fn what_is_said_and_what_goes_in_the_document_come_back_apart() {
+    let ask = instruct("can this be sent as is? any corrections?", Target::Document);
+    let got = worked(
+        r#"<answer>Not yet. It needs two corrections.</answer>
+<changes>[{"kind":"grammar","original":"Their going","replacement":"They are going","why":"Verb."},
+{"kind":"spelling","original":"recieve","replacement":"receive","why":"Spelling."}]</changes>"#,
+        &ask,
     );
-    let fake = Fake::new("<answer>On Friday.</answer>");
-    assert_eq!(
-        run(&fake, Provider::Claude, Some(&key()), &instruct("when is it due?", Target::Document)),
-        Ok(Outcome::Text("On Friday.".to_owned()))
+    assert_eq!(got.say, "Not yet. It needs two corrections.");
+    assert_eq!(got.changes.iter().map(|c| c.replacement.as_str()).collect::<Vec<_>>(), ["They are going", "receive"]);
+    assert_eq!((got.missed, got.rewrite, got.draft), (0, None, None));
+
+    // An answer is only ever something said, even when it names a tag or quotes a new wording.
+    let got = worked("Sure.\n<answer>Yes. You could write <draft>Love, Sam</draft> there.</answer>", &ask);
+    assert_eq!(got, Work { say: "Yes. You could write <draft>Love, Sam</draft> there.".into(), ..Work::default() });
+
+    let got = worked("<answer>Done.</answer><rewrite>One.\nTwo.</rewrite>", &ask);
+    assert_eq!(got.rewrite.as_deref(), Some("One.\nTwo."), "paragraph breaks are kept");
+    let got = worked("<answer>Here it is.</answer><draft>Dear Sam,\n\nHello.</draft>", &ask);
+    assert_eq!((got.draft.as_deref(), got.rewrite), (Some("Dear Sam,\nHello."), None), "no empty lines");
+    // With nothing there to rewrite, what comes is new.
+    let got = worked("<rewrite>Dear Sam,</rewrite>", &instruct("a letter", Target::Blank));
+    assert_eq!((got.draft.as_deref(), got.rewrite), (Some("Dear Sam,"), None));
+}
+
+#[test]
+fn changes_that_do_not_fit_are_counted_and_ones_over_paragraphs_are_split() {
+    let two = Request::new(Task::Instruct { instruction: "correct it".into(), target: Target::Document }, "Teh start.\nTeh end.");
+    let got = worked(
+        r#"<answer>Two.</answer><changes>[{"kind":"spelling","original":"Teh start.\nTeh end.","replacement":"The start.\nThe end.","why":"Spelling."},
+{"kind":"edit","original":"not in it","replacement":"x","why":"?"}]</changes>"#,
+        &two,
     );
-    // Words around the tags are ignored, and the first tag decides.
-    let fake = Fake::new("Sure.\n<answer>Two days.</answer>\n<rewrite>x</rewrite>");
-    assert_eq!(run(&fake, Provider::Claude, Some(&key()), &instruct("how long?", Target::Document)), Ok(Outcome::Text("Two days.".to_owned())));
-    // Paragraph breaks in a rewrite are kept.
-    let fake = Fake::new("<rewrite>One.\nTwo.</rewrite>");
-    assert_eq!(run(&fake, Provider::Claude, Some(&key()), &instruct("fix", Target::Document)), Ok(Outcome::Rewrite("One.\nTwo.".to_owned())));
+    assert_eq!(got.changes.iter().map(|c| c.replacement.as_str()).collect::<Vec<_>>(), ["The start.", "The end."]);
+    assert_eq!(got.missed, 1);
+}
+
+#[test]
+fn asking_for_corrections_is_told_to_bring_them_and_to_keep_remarks_out_of_the_text() {
+    let prompt = prompt::build(&instruct("can this be sent?", Target::Document));
+    assert!(prompt.system.contains("give the correction for each one in this same reply"));
+    assert!(prompt.system.contains("Never put a remark about the text"));
+    assert!(prompt.system.contains("Do not offer improvements of style or taste unless"));
+    assert!(!prompt.system.contains("do not use <rewrite>"));
+    let mut long = instruct("can this be sent?", Target::Document);
+    (long.rewritable, long.near) = (false, Some("Dear Dad,".into()));
+    let prompt = prompt::build(&long);
+    assert!(prompt.system.contains("do not use <rewrite>"));
+    assert!(prompt.user.contains("<cursor>\nDear Dad,\n</cursor>"), "{}", prompt.user);
+    long.near = Some(String::new());
+    assert!(prompt::build(&long).user.contains("on an empty line"));
 }
 
 #[test]
@@ -442,28 +484,14 @@ fn a_malformed_instruction_reply_is_a_bad_reply_and_never_a_rewrite() {
         "<rewrite>They are going to receive",
         "<rewrite>   </rewrite>",
         "<answer></answer>",
+        "<answer>Two.</answer><changes>not a list</changes>",
+        "<answer>Two.</answer><changes>[",
         "</rewrite>backwards<rewrite>",
         "",
     ] {
         let fake = Fake::new(reply);
-        let got = run(&fake, Provider::Claude, Some(&key()), &instruct("correct it", Target::Paragraph));
+        let got = run(&fake, Provider::Claude, Some(&key()), &instruct("correct it", Target::Document));
         assert!(matches!(got, Err(Error::BadReply(_))), "{reply:?} gave {got:?}");
-    }
-}
-
-#[test]
-fn whole_document_requests_and_questions_are_told_apart() {
-    for whole in ["correct the whole thing", "Check the entire letter", "fix everything", "tidy up the document", "make all of it formal"] {
-        assert!(about_whole_document(whole), "{whole}");
-    }
-    for part in ["correct this", "make it shorter", "fix the spelling", "wholesome tone please"] {
-        assert!(!about_whole_document(part), "{part}");
-    }
-    for question in ["what is the main argument?", "Who is the letter to", "is the date right?", "Summarise it"] {
-        assert!(is_question(question), "{question}");
-    }
-    for order in ["can you make this shorter?", "Could you correct it?", "correct this", "rewrite it in plain English"] {
-        assert!(!is_question(order), "{order}");
     }
 }
 
@@ -630,13 +658,13 @@ mod lesson_pack {
 fn every_prompt_that_writes_carries_the_writing_rules() {
     let pack = Task::LessonPack { topic: "Rivers".into(), audience: "Year 8".into() };
     let mut tasks = vec![Task::Shorten, Task::Plainer, Task::WriteUp("a reply".into()), Task::Ask("why?".into()), Task::Feedback(Tone::Calm), pack];
-    for target in [Target::Selection, Target::Paragraph, Target::Document, Target::Blank] {
+    for target in [Target::Selection, Target::Document, Target::Document, Target::Blank] {
         tasks.push(Task::Instruct { instruction: "write a letter".into(), target });
     }
     for task in tasks {
         let system = prompt::build(&request(task.clone())).system;
         assert!(system.contains(prompt::PLAIN_WRITING), "{task:?}");
     }
-    assert!(prompt::build(&instruct("correct this", Target::Paragraph)).system.contains("only to the words you have to add"));
+    assert!(prompt::build(&instruct("correct this", Target::Document)).system.contains("only to the words you have to add"));
     assert!(!prompt::build(&request(Task::Check)).system.contains(prompt::PLAIN_WRITING));
 }

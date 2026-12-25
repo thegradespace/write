@@ -20,13 +20,14 @@ use craft::ui::notices::Notice;
 use craft::ui::runtime::env::Label;
 use craft::ui::sections::Section;
 use craft::ui::text::TextField;
-use egui::Ui;
+use egui::{Color32, Ui};
 use serde_json::{Value, json};
 use wordcraft_assistant::{
     Error, Fix, GROW_QUESTIONS, KeyStore, Kind, Mode, Outcome, Provider, Request, Secret, Suggestion, Target, Task, Tone, Transport, ideas, memory,
 };
 
 use crate::WordApp;
+use crate::dialogs::look::Look;
 use crate::i18n::fmt;
 
 /// The Coach tabs.
@@ -43,13 +44,11 @@ pub(crate) enum CoachTab {
 pub(crate) enum Scope {
     /// The selection, by its two ends as `select.range` takes them.
     Selection { anchor: Value, focus: Value },
-    /// The paragraph the cursor was in, by its two ends: an instruction with nothing selected.
-    Paragraph { anchor: Value, focus: Value },
-    /// The whole document by its two ends: an instruction about all of it.
+    /// The whole document by its two ends, for a new version of all of it.
     Whole { anchor: Value, focus: Value },
     /// The whole document: nothing was selected.
     Document,
-    /// An empty line: something new to write there, with the rest of the document as background.
+    /// An empty document: something new to write.
     Blank,
 }
 
@@ -57,7 +56,7 @@ impl Scope {
     /// The two ends of the part that was sent, when it is a part a rewrite can replace.
     fn range(&self) -> Option<(&Value, &Value)> {
         match self {
-            Self::Selection { anchor, focus } | Self::Paragraph { anchor, focus } | Self::Whole { anchor, focus } => Some((anchor, focus)),
+            Self::Selection { anchor, focus } | Self::Whole { anchor, focus } => Some((anchor, focus)),
             Self::Document | Self::Blank => None,
         }
     }
@@ -70,8 +69,10 @@ pub(crate) enum Card {
     Suggestion(Suggestion),
     /// Shorten, Plainer and an instruction that changes the text: a new version of what was sent.
     Rewrite { task: Task, original: String, replacement: String, scope: Scope },
-    /// Write-up, Ask and an instruction that is answered: text to read, insert or copy.
+    /// What the Assistant says to the writer: text to read or copy. It has no way onto the page.
     Text { task: Task, text: String },
+    /// Something new for the document, to insert where the cursor is.
+    Draft { task: Task, text: String },
     /// A lesson pack's plan, to save as a deck, a worksheet and a mark book.
     Pack(wordcraft_assistant::pack::Pack),
 }
@@ -126,6 +127,10 @@ pub(crate) struct AssistantPane {
     pub planned: Option<Planned>,
     pub running: Option<Running>,
     pub cards: Vec<Card>,
+    /// The text the cards are about, kept up with each accepted change, for the line round each one.
+    pub source: String,
+    /// The ideas that are not mistakes are unfolded.
+    pub optional_open: bool,
     pub fixes: Vec<FixCard>,
     pub grow: Grow,
     /// A plain message under the controls.
@@ -172,6 +177,8 @@ impl Default for AssistantPane {
             planned: None,
             running: None,
             cards: Vec::new(),
+            source: String::new(),
+            optional_open: false,
             fixes: Vec::new(),
             grow: Grow::default(),
             message: None,
@@ -355,50 +362,41 @@ fn plain_body(app: &WordApp) -> bool {
     })
 }
 
-/// What an instruction is about: the selection; with nothing selected, the whole document for a
-/// question or a request about all of it, otherwise the paragraph the cursor is in. On an empty
-/// line, or in an empty document, it is something new to write there. `Err` is the message for the pane when there is nothing it can work on.
-fn instruct_target(app: &mut WordApp, instruction: &str) -> Result<(String, Scope, Target), String> {
-    let selection = app.run("document.selection", json!({})).unwrap_or_default();
-    let selected = selection.get("text").and_then(Value::as_str).unwrap_or_default();
-    if !selected.trim().is_empty() {
-        let scope = Scope::Selection { anchor: selection["anchor"].clone(), focus: selection["focus"].clone() };
-        return Ok((selected.to_owned(), scope, Target::Selection));
-    }
-    let document = app.run("document.text", json!({})).unwrap_or_default();
-    let document = document.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
-    if document.trim().is_empty() {
-        return Ok((String::new(), Scope::Blank, Target::Blank));
-    }
-    if wordcraft_assistant::is_question(instruction) {
-        return Ok((document, Scope::Document, Target::Document));
-    }
-    if wordcraft_assistant::about_whole_document(instruction) {
-        let story = wordcraft_doc::StoryRef::Body;
-        let (start, end) = (app.session.doc.start_of(story), app.session.doc.end_of(story));
-        let (text, anchor, focus) = span(app, start, end);
-        if wordcraft_assistant::word_count(&text) > wordcraft_assistant::MAX_REWRITE_WORDS {
-            let most = wordcraft_assistant::MAX_REWRITE_WORDS.to_string();
-            return Err(fmt(tl!("The document is too long to work on in one go (over {n} words). Select a part of it instead."), &[("n", &most)]));
-        }
-        if !plain_body(app) {
-            return Err(
-                tl!("This document has tables, pictures or fields, so it can't be rewritten in one go. Select a part of it instead.").to_string()
-            );
-        }
-        return Ok((text, Scope::Whole { anchor, focus }, Target::Document));
-    }
-    let at = app.session.sel.focus.clone();
-    let Some(length) = app.session.doc.para_at(&at).map(wordcraft_doc::Paragraph::len) else {
-        return Err(tl!("Put the cursor in a paragraph, or select the text to work on.").to_string());
-    };
-    let start = wordcraft_doc::Pos { off: 0, ..at.clone() };
-    let end = wordcraft_doc::Pos { off: length, ..at };
+/// All of the document's text, and its two ends.
+fn whole(app: &mut WordApp) -> Option<(String, Scope)> {
+    let story = wordcraft_doc::StoryRef::Body;
+    let (start, end) = (app.session.doc.start_of(story), app.session.doc.end_of(story));
     let (text, anchor, focus) = span(app, start, end);
-    if text.trim().is_empty() {
-        return Ok((document, Scope::Blank, Target::Blank));
+    (!text.is_empty()).then_some((text, Scope::Whole { anchor, focus }))
+}
+
+/// The paragraph the cursor is in, empty on an empty line.
+fn cursor_paragraph(app: &mut WordApp) -> Option<String> {
+    let at = app.session.sel.focus.clone();
+    let length = app.session.doc.para_at(&at).map(wordcraft_doc::Paragraph::len)?;
+    let (start, end) = (wordcraft_doc::Pos { off: 0, ..at.clone() }, wordcraft_doc::Pos { off: length, ..at });
+    Some(span(app, start, end).0)
+}
+
+/// An instruction as a request: about the selection or, with nothing selected, about the whole
+/// document, whatever the words. Where the cursor is goes with it. In an empty document it is
+/// something new to write.
+fn instruct(app: &mut WordApp, instruction: String) -> (Request, Scope) {
+    let (text, scope) = subject(app);
+    if matches!(scope, Scope::Selection { .. }) {
+        return (Request::new(Task::Instruct { instruction, target: Target::Selection }, text), scope);
     }
-    Ok((text, Scope::Paragraph { anchor, focus }, Target::Paragraph))
+    if text.trim().is_empty() {
+        return (Request::new(Task::Instruct { instruction, target: Target::Blank }, String::new()), Scope::Blank);
+    }
+    let near = cursor_paragraph(app);
+    // A new version of everything goes back only over plain paragraphs, and not over a long piece.
+    let plain = plain_body(app).then(|| whole(app)).flatten().map(|(text, _)| text);
+    let rewritable = plain.as_deref().is_some_and(|t| wordcraft_assistant::word_count(t) <= wordcraft_assistant::MAX_REWRITE_WORDS);
+    let mut request = Request::new(Task::Instruct { instruction, target: Target::Document }, plain.unwrap_or(text));
+    request.near = near;
+    request.rewritable = rewritable;
+    (request, Scope::Document)
 }
 
 /// Go: plans what the writer typed in the Assist box.
@@ -407,8 +405,8 @@ pub(crate) fn go(app: &mut WordApp, ctx: Option<&egui::Context>) {
     if instruction.is_empty() {
         return;
     }
-    // The target is settled in `ask`, from the selection and the caret as they are now.
-    ask(app, Task::Instruct { instruction, target: Target::Paragraph }, ctx);
+    // The target is settled in `ask`, from the selection as it is now.
+    ask(app, Task::Instruct { instruction, target: Target::Document }, ctx);
 }
 
 /// Plans `task` on the current selection or document. It is sent at once when the writer has
@@ -420,29 +418,22 @@ pub(crate) fn ask(app: &mut WordApp, task: Task, ctx: Option<&egui::Context>) {
     if st.running.is_some() {
         return;
     }
-    let (task, text, scope) = match task {
-        Task::Instruct { instruction, .. } => match instruct_target(app, &instruction) {
-            Ok((text, scope, target)) => (Task::Instruct { instruction, target }, text, scope),
-            Err(message) => {
-                app.assistant.message = Some(message);
-                return;
-            }
-        },
+    let (mut request, scope) = match task {
+        Task::Instruct { instruction, .. } => instruct(app, instruction),
         task => {
             let (text, scope) = subject(app);
-            (task, text, scope)
+            (Request::new(task, text), scope)
         }
     };
-    if text.trim().is_empty() && scope != Scope::Blank {
+    if request.text.trim().is_empty() && scope != Scope::Blank {
         app.assistant.message = Some(tl!("There is no text to send yet.").to_string());
         return;
     }
-    if matches!(task, Task::Shorten | Task::Plainer) && scope == Scope::Document {
+    if matches!(request.task, Task::Shorten | Task::Plainer) && scope == Scope::Document {
         app.assistant.message = Some(tl!("Select the text to rewrite first.").to_string());
         return;
     }
     let document = app.session.document_id();
-    let mut request = Request::new(task, text);
     if matches!(request.task, Task::Feedback(_)) {
         request.history = history(app);
     }
@@ -602,6 +593,8 @@ fn finish(app: &mut WordApp, planned: &Planned, result: Result<Outcome, Error>) 
     }
     let task = planned.request.task.clone();
     if result.is_ok() {
+        st.source = planned.request.text.clone();
+        st.optional_open = false;
         st.about = Some((planned.document, planned.scope.clone()));
     }
     match result {
@@ -609,6 +602,8 @@ fn finish(app: &mut WordApp, planned: &Planned, result: Result<Outcome, Error>) 
         Ok(Outcome::Suggestions(found)) => {
             if found.is_empty() {
                 st.message = Some(tl!("Nothing to change.").to_string());
+            } else if found.iter().all(|s| s.kind.optional()) {
+                st.message = Some(tl!("No mistakes found.").to_string());
             }
             st.cards = found.into_iter().map(Card::Suggestion).collect();
         }
@@ -621,6 +616,7 @@ fn finish(app: &mut WordApp, planned: &Planned, result: Result<Outcome, Error>) 
             st.cards = vec![Card::Rewrite { task, original: planned.request.text.clone(), replacement, scope: planned.scope.clone() }];
         }
         Ok(Outcome::Text(text)) => st.cards = vec![Card::Text { task, text }],
+        Ok(Outcome::Work(work)) => worked(app, planned, work),
         Ok(Outcome::Fixes(fixes)) => {
             let (tone, reworded) = match &task {
                 Task::Retone { tone, .. } => (Some(*tone), true),
@@ -646,6 +642,106 @@ fn finish(app: &mut WordApp, planned: &Planned, result: Result<Outcome, Error>) 
         }
         Ok(Outcome::Connected) => {}
     }
+}
+
+/// Puts an instruction's reply on show: what was said, then what may go into the document.
+fn worked(app: &mut WordApp, planned: &Planned, work: wordcraft_assistant::Work) {
+    let task = planned.request.task.clone();
+    let sent = &planned.request.text;
+    let quiet = work.say.is_empty();
+    let mut cards = Vec::new();
+    if !quiet {
+        cards.push(Card::Text { task: task.clone(), text: work.say });
+    }
+    let mut message = None;
+    if work.missed > 0 {
+        let n = work.missed.to_string();
+        message = Some(fmt(tl!("{n} of the changes did not match your text, so they were left out. Press Go again to look for them."), &[("n", &n)]));
+    }
+    cards.extend(work.changes.into_iter().map(Card::Suggestion));
+    if let Some(replacement) = work.rewrite.filter(|r| r.trim() != sent.trim()) {
+        let scope = match &planned.scope {
+            Scope::Document => whole(app).filter(|(text, _)| text == sent && plain_body(app)).map(|(_, scope)| scope),
+            scope => Some(scope.clone()),
+        };
+        match scope {
+            // Line by line where the lines still match, so each one can be taken or left.
+            Some(_) if by_line(sent, &replacement).is_some() => {
+                cards.extend(by_line(sent, &replacement).unwrap_or_default().into_iter().map(Card::Suggestion));
+            }
+            Some(scope) => cards.push(Card::Rewrite { task: task.clone(), original: sent.clone(), replacement, scope }),
+            None => message = Some(changed()),
+        }
+    }
+    if let Some(text) = work.draft {
+        cards.push(Card::Draft { task, text });
+    }
+    if cards.is_empty() && message.is_none() {
+        message = Some(tl!("Nothing to change.").to_string());
+    }
+    app.assistant.cards = cards;
+    app.assistant.message = message;
+}
+
+/// A new version as one change for each paragraph that differs. `None` when paragraphs were added,
+/// removed or repeat, so that a change could not be put back in its own place.
+fn by_line(sent: &str, replacement: &str) -> Option<Vec<Suggestion>> {
+    let (before, after): (Vec<&str>, Vec<&str>) = (sent.lines().collect(), replacement.trim_end().lines().collect());
+    if before.len() != after.len() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (before, after) in before.into_iter().zip(after).filter(|(b, a)| b != a) {
+        if before.trim().is_empty() || after.trim().is_empty() || sent.matches(before).count() != 1 {
+            return None;
+        }
+        out.push(Suggestion { kind: Kind::Edit, original: before.to_owned(), replacement: after.to_owned(), why: String::new() });
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Whether a card is a change the text needs or the writer asked for, and not an extra idea.
+fn needed(card: &Card) -> bool {
+    matches!(card, Card::Suggestion(s) if !s.kind.optional())
+}
+
+/// Takes card `at` away. After the last correction, what was said about them is out of date, so it
+/// goes too.
+fn take_away(app: &mut WordApp, at: usize) {
+    let st = &mut app.assistant;
+    let was = st.cards.remove(at);
+    if needed(&was) && !st.cards.iter().any(needed) {
+        st.cards.retain(|c| !matches!(c, Card::Text { .. }));
+        st.message = Some(tl!("Nothing left to correct.").to_string());
+    }
+}
+
+/// The end of the part that was sent, when it was only a part, and whether that is the anchor (a
+/// selection made backwards).
+fn sent_end(app: &mut WordApp) -> Option<(wordcraft_doc::Pos, bool)> {
+    let (anchor, focus) = app.assistant.about.as_ref()?.1.range().map(|(a, f)| (a.clone(), f.clone()))?;
+    let kept = app.session.sel.clone();
+    let found = app.run("select.range", json!({"anchor": anchor, "focus": focus})).is_ok().then(|| {
+        let end = app.session.sel.ordered().1.clone();
+        let backwards = app.session.sel.anchor == end;
+        (end, backwards)
+    });
+    app.session.sel = kept;
+    found
+}
+
+/// Moves the end of the part that was sent after a change inside it, so that the changes still to
+/// come near its end are found. `end` is where it was, `was` where the changed words ended; the
+/// caret is where they end now.
+fn move_end(app: &mut WordApp, end: &wordcraft_doc::Pos, backwards: bool, was: &wordcraft_doc::Pos) {
+    let now = app.session.sel.focus.clone();
+    if end.path != was.path || now.path != was.path {
+        return;
+    }
+    let off = (end.off + now.off).saturating_sub(was.off);
+    let Some((_, Scope::Selection { anchor, focus })) = app.assistant.about.as_mut() else { return };
+    let last = if backwards { anchor } else { focus };
+    last["off"] = json!(off);
 }
 
 /// The message when the page no longer holds what an answer was about.
@@ -738,7 +834,17 @@ pub(crate) fn accept(app: &mut WordApp, at: usize) -> bool {
     }
     let Some(card) = app.assistant.cards.get(at).cloned() else { return false };
     let done = match &card {
-        Card::Suggestion(s) => select_text(app, &s.original) && insert(app, &s.replacement),
+        Card::Suggestion(s) => {
+            let end = sent_end(app);
+            select_text(app, &s.original) && {
+                let was = app.session.sel.ordered().1.clone();
+                let done = insert(app, &s.replacement);
+                if done && let Some((end, backwards)) = end {
+                    move_end(app, &end, backwards, &was);
+                }
+                done
+            }
+        }
         Card::Rewrite { original, replacement, scope, .. } if scope.range().is_some() => {
             let (anchor, focus) = scope.range().unwrap_or((&Value::Null, &Value::Null));
             let kept = app.session.sel.clone();
@@ -749,25 +855,28 @@ pub(crate) fn accept(app: &mut WordApp, at: usize) -> bool {
             }
             fits && insert(app, replacement)
         }
-        Card::Rewrite { .. } | Card::Text { .. } | Card::Pack(_) => false,
+        Card::Rewrite { .. } | Card::Text { .. } | Card::Draft { .. } | Card::Pack(_) => false,
     };
     if done {
-        app.assistant.cards.remove(at);
+        if let Card::Suggestion(s) = &card {
+            app.assistant.source = app.assistant.source.replacen(&s.original, &s.replacement, 1);
+        }
         app.assistant.message = None;
+        take_away(app, at);
     } else {
         app.assistant.message = Some(changed());
     }
     done
 }
 
-/// Accept all: every suggestion that still fits, as one undo step.
+/// Accept all: every correction that still fits, as one undo step. Optional ideas are left alone.
 pub(crate) fn accept_all(app: &mut WordApp) {
     let mut at = 0;
     let mut first = true;
     while at < app.assistant.cards.len() {
         // Each change after the first joins the first one's undo step, right before it goes in.
         app.assistant.join_next = !first;
-        if matches!(app.assistant.cards[at], Card::Suggestion(_)) && accept(app, at) {
+        if needed(&app.assistant.cards[at]) && accept(app, at) {
             first = false;
         } else {
             at += 1;
@@ -1051,14 +1160,14 @@ fn assist(app: &mut WordApp, ui: &mut Ui) {
         }
     });
     TextField::new(label(tl!("Tell it what to do, or ask a question")), Bind::bound(&mut app.assistant.input))
-        .placeholder(label(tl!("For example: correct my spelling, or write a thank-you letter")))
+        .placeholder(label(tl!("For example: is this ready to send? Or: write a thank-you letter")))
         .lines(3)
         .wraps()
         .sizing(Sizing::FillWidth)
         .show(ui);
     let typed = !app.assistant.input.trim().is_empty();
     let go_clicked = Button::new(tl!("Go")).variant(Variant::PRIMARY).enabled(!busy && typed).show(ui).clicked();
-    Text::new(tl!("Works on your selection, or the paragraph your cursor is in. On an empty line, it writes something new. Say “whole document” to work on all of it."))
+    Text::new(tl!("Reads the whole document, or only the part you select. Nothing in it changes until you accept or insert."))
         .role(TypeRole::Caption)
         .shade(Shade::Faint)
         .show(ui);
@@ -1097,7 +1206,10 @@ fn kind_label(kind: Kind) -> &'static str {
     match kind {
         Kind::Spelling => "Spelling",
         Kind::Grammar => "Grammar",
-        Kind::Clearer => "Clearer",
+        Kind::Punctuation => "Punctuation",
+        Kind::Capital => "Capital letter",
+        Kind::Clearer => "Optional",
+        Kind::Edit => "Change",
     }
 }
 
@@ -1118,33 +1230,22 @@ enum CardAction {
     Retry(Task),
     SavePack(wordcraft_assistant::pack::Pack),
     Open(std::path::PathBuf),
-    InsertBelow(usize, String),
+    InsertDraft(usize, String),
     Copy(String),
 }
 
 fn cards(app: &mut WordApp, ui: &mut Ui) {
     let shown = app.assistant.cards.clone();
-    let total = shown.len();
+    let mut all = false;
     let mut action = None;
+    // What was said comes first, then the corrections, then ideas that are not mistakes.
+    let first = shown.iter().position(|c| matches!(c, Card::Suggestion(_)));
     for (at, card) in shown.iter().enumerate() {
         match card {
-            Card::Suggestion(s) => {
-                let title = fmt(
-                    tl!("{kind} · {n} of {total}"),
-                    &[("kind", tl!(kind_label(s.kind))), ("n", &(at + 1).to_string()), ("total", &total.to_string())],
-                );
-                Section::fixed(title).show(ui, |ui, _| {
-                    change(ui, &s.original, &s.replacement);
-                    Text::new(s.why.clone()).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
-                    Row::new().show(ui, |ui, _| {
-                        if Button::new(tl!("Accept")).show(ui).clicked() {
-                            action = Some(CardAction::Accept(at));
-                        }
-                        if Button::new(tl!("Dismiss")).show(ui).clicked() {
-                            action = Some(CardAction::Dismiss(at));
-                        }
-                    });
-                });
+            Card::Suggestion(_) => {
+                if Some(at) == first {
+                    corrections(app, ui, &shown, &mut all, &mut action);
+                }
             }
             Card::Rewrite { task, original, replacement, .. } => {
                 Section::fixed(tl!(task_label(task)).to_string()).show(ui, |ui, _| {
@@ -1175,32 +1276,43 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
                     });
                 });
             }
-            Card::Text { task, text } => {
-                let blank = matches!(task, Task::Instruct { target: Target::Blank, .. });
-                let title = match task {
-                    _ if blank => "Draft",
-                    Task::Instruct { .. } => "Answer",
-                    task => task_label(task),
-                };
-                Section::fixed(tl!(title).to_string()).show(ui, |ui, _| {
-                    for paragraph in text.lines().filter(|line| !line.trim().is_empty()) {
-                        Text::new(paragraph.to_owned()).show(ui);
+            // Said to the writer: it can be read and copied. Nothing here puts it in the document.
+            Card::Text { text, .. } => {
+                said(ui, |ui| {
+                    paragraphs(ui, text);
+                    if first.is_none() {
+                        Row::new().show(ui, |ui, _| {
+                            if Button::new(tl!("Copy")).show(ui).clicked() {
+                                action = Some(CardAction::Copy(text.clone()));
+                            }
+                            if Button::new(tl!("Dismiss")).show(ui).clicked() {
+                                action = Some(CardAction::Dismiss(at));
+                            }
+                        });
                     }
+                });
+            }
+            Card::Draft { task, text } => {
+                Section::fixed(tl!("Draft").to_string()).show(ui, |ui, _| {
+                    paragraphs(ui, text);
                     Row::new().show(ui, |ui, _| {
-                        let put = if blank { Button::new(tl!("Insert")).variant(Variant::PRIMARY) } else { Button::new(tl!("Insert below")) };
-                        if put.show(ui).clicked() {
-                            action = Some(CardAction::InsertBelow(at, text.clone()));
+                        if Button::new(tl!("Insert")).variant(Variant::PRIMARY).show(ui).clicked() {
+                            action = Some(CardAction::InsertDraft(at, text.clone()));
                         }
                         if Button::new(tl!("Copy")).show(ui).clicked() {
                             action = Some(CardAction::Copy(text.clone()));
                         }
-                        if blank && Button::new(tl!("Try again")).show(ui).clicked() {
+                        if Button::new(tl!("Try again")).show(ui).clicked() {
                             action = Some(CardAction::Retry(task.clone()));
                         }
                         if Button::new(tl!("Dismiss")).show(ui).clicked() {
                             action = Some(CardAction::Dismiss(at));
                         }
                     });
+                    Text::new(tl!("Insert puts this in your document, after the paragraph your cursor is in."))
+                        .role(TypeRole::Caption)
+                        .shade(Shade::Faint)
+                        .show(ui);
                 });
             }
             Card::Pack(pack) => {
@@ -1256,8 +1368,7 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
             }
         }
     }
-    let suggestions = shown.iter().filter(|c| matches!(c, Card::Suggestion(_))).count();
-    if suggestions > 1 && Button::new(fmt(tl!("Accept all {n}"), &[("n", &suggestions.to_string())])).show(ui).clicked() {
+    if all {
         accept_all(app);
     }
     match action {
@@ -1265,7 +1376,8 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
             accept(app, at);
         }
         Some(CardAction::Dismiss(at)) => {
-            app.assistant.cards.remove(at);
+            app.assistant.message = None;
+            take_away(app, at);
         }
         Some(CardAction::Retry(task)) => ask(app, task, Some(ui.ctx())),
         Some(CardAction::SavePack(pack)) => save_pack(app, pack, Some(ui.ctx())),
@@ -1274,7 +1386,7 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
                 app.assistant.message = Some(why);
             }
         }
-        Some(CardAction::InsertBelow(at, text)) => {
+        Some(CardAction::InsertDraft(at, text)) => {
             if insert_below(app, &text) {
                 // Like Accept: once it is on the page the card goes, so it can't go in twice.
                 app.assistant.cards.remove(at);
@@ -1287,13 +1399,219 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
     }
 }
 
-/// The words to go, struck through, and the words to come.
-fn change(ui: &mut Ui, original: &str, replacement: &str) {
-    let mut gone = craft::ui::style::Span::new(original.to_owned());
-    gone.strikethrough = true;
-    gone.muted = true;
-    Text::styled(vec![gone]).show(ui);
-    Text::new(replacement.to_owned()).show(ui);
+fn paragraphs(ui: &mut Ui, text: &str) {
+    for paragraph in text.lines().filter(|line| !line.trim().is_empty()) {
+        Text::new(paragraph.to_owned()).show(ui);
+    }
+}
+
+/// The box holding what the Assistant says to the writer, marked as not part of the document.
+fn said(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
+    let look = Look::of(ui);
+    egui::Frame::new().fill(look.divider).corner_radius(10).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        Text::new(tl!("Assistant, to you only")).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+        body(ui);
+    });
+}
+
+/// The colours that tell what goes, what comes and what is only an idea: (behind, words).
+struct Marks {
+    gone: (Color32, Color32),
+    come: (Color32, Color32),
+    idea: (Color32, Color32),
+}
+
+impl Marks {
+    /// Each pair is at least 4.5:1, in the light and the dark theme.
+    fn of(look: &Look) -> Self {
+        let c = Color32::from_rgb;
+        if look.panel.r() < 128 {
+            Self {
+                gone: (c(0x43, 0x20, 0x2A), c(0xFF, 0xB4, 0xB4)),
+                come: (c(0x17, 0x3D, 0x2C), c(0x9F, 0xE8, 0xBF)),
+                idea: (c(0x25, 0x30, 0x5C), c(0xBC, 0xCA, 0xFF)),
+            }
+        } else {
+            Self {
+                gone: (c(0xFD, 0xE8, 0xE8), c(0xA3, 0x15, 0x15)),
+                come: (c(0xDF, 0xF5, 0xE6), c(0x0B, 0x5C, 0x33)),
+                idea: (c(0xE6, 0xEB, 0xFF), c(0x2A, 0x3B, 0xB0)),
+            }
+        }
+    }
+}
+
+/// The corrections with Accept all, then the ideas that are not mistakes, folded away.
+fn corrections(app: &mut WordApp, ui: &mut Ui, shown: &[Card], all: &mut bool, action: &mut Option<CardAction>) {
+    let list = |optional: bool| -> Vec<(usize, &Suggestion)> {
+        let found = shown.iter().enumerate().filter_map(|(at, card)| match card {
+            Card::Suggestion(s) => Some((at, s)),
+            _ => None,
+        });
+        found.filter(|(_, s)| s.kind.optional() == optional).collect()
+    };
+    let (needed, ideas) = (list(false), list(true));
+    if !needed.is_empty() {
+        let n = needed.len().to_string();
+        // Changes the writer asked for are not faults of theirs.
+        let heading = if needed.iter().all(|(_, s)| s.kind == Kind::Edit) { tl!("Changes · {n}") } else { tl!("Needs correcting · {n}") };
+        Row::new().show(ui, |ui, _| {
+            Text::new(fmt(heading, &[("n", &n)])).role(TypeRole::BodyStrong).show(ui);
+            if needed.len() > 1 && Button::new(fmt(tl!("Accept all {n}"), &[("n", &n)])).show(ui).clicked() {
+                *all = true;
+            }
+        });
+        for (at, s) in needed {
+            correction(ui, &app.assistant.source, at, s, action);
+        }
+    }
+    if ideas.is_empty() {
+        return;
+    }
+    let open = app.assistant.optional_open;
+    let n = ideas.len().to_string();
+    Row::new().show(ui, |ui, _| {
+        let text = if ideas.len() == 1 {
+            tl!("1 optional idea, not a mistake").to_string()
+        } else {
+            fmt(tl!("{n} optional ideas, not mistakes"), &[("n", &n)])
+        };
+        Text::new(text).show(ui);
+        if Button::new(if open { tl!("Hide") } else { tl!("Show") }).show(ui).clicked() {
+            app.assistant.optional_open = !open;
+        }
+    });
+    if open {
+        for (at, s) in ideas {
+            correction(ui, &app.assistant.source, at, s, action);
+        }
+    }
+}
+
+/// One change: its tag, the writer's line, the new line, why, and the writer's choice.
+fn correction(ui: &mut Ui, source: &str, at: usize, s: &Suggestion, action: &mut Option<CardAction>) {
+    let look = Look::of(ui);
+    let marks = Marks::of(&look);
+    let (before, after) = around(source, &s.original);
+    let (gone, come) = difference(&s.original, &s.replacement);
+    let frame = egui::Frame::new().stroke(egui::Stroke::new(1.0, look.border)).corner_radius(10).inner_margin(egui::Margin::same(12));
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let (behind, ink) = if s.kind.optional() { marks.idea } else { marks.gone };
+        egui::Frame::new().fill(behind).corner_radius(5).inner_margin(egui::Margin::symmetric(7, 2)).show(ui, |ui| {
+            ui.label(egui::RichText::new(tl!(kind_label(s.kind))).font(look.caption.clone()).color(ink));
+        });
+        line(ui, &look, tl!("Yours"), &before, &gone, &after, marks.gone, true);
+        line(ui, &look, tl!("New"), &before, &come, &after, marks.come, false);
+        if !s.why.is_empty() {
+            Text::new(s.why.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+        }
+        Row::new().show(ui, |ui, _| {
+            if Button::new(tl!("Accept")).id_salt(("gs-accept", at)).variant(Variant::PRIMARY).show(ui).clicked() {
+                *action = Some(CardAction::Accept(at));
+            }
+            if Button::new(tl!("Keep mine")).id_salt(("gs-keep", at)).show(ui).clicked() {
+                *action = Some(CardAction::Dismiss(at));
+            }
+        });
+    });
+}
+
+/// "Yours" or "New" and its line, the words that differ marked.
+#[allow(clippy::too_many_arguments)]
+fn line(ui: &mut Ui, look: &Look, name: &str, before: &str, words: &[(String, bool)], after: &str, mark: (Color32, Color32), struck: bool) {
+    let plain = egui::TextFormat { font_id: look.body.clone(), color: look.normal, ..Default::default() };
+    let mut marked = egui::TextFormat { font_id: look.body.clone(), color: mark.1, background: mark.0, ..Default::default() };
+    if struck {
+        marked.strikethrough = egui::Stroke::new(1.0, mark.1);
+    } else {
+        marked.font_id = look.strong.clone();
+    }
+    let mut job = egui::text::LayoutJob::default();
+    job.append(before, 0.0, plain.clone());
+    for (text, changed) in words {
+        // The mark stops at the last word, not after the space that follows it.
+        let word = if *changed { text.trim_end() } else { "" };
+        job.append(word, 0.0, marked.clone());
+        job.append(&text[word.len()..], 0.0, plain.clone());
+    }
+    job.append(after, 0.0, plain);
+    ui.horizontal_top(|ui| {
+        let name = ui.painter().layout_no_wrap(name.to_owned(), look.caption.clone(), look.muted);
+        // Both lines start at one place, whichever of the two names is longer.
+        let width = name.size().x.max(38.0);
+        let (rect, named) = ui.allocate_exact_size(egui::vec2(width, look.line_height), egui::Sense::hover());
+        named.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name.text()));
+        let top = rect.center().y - name.size().y / 2.0;
+        let left = if look.rtl { rect.right() - name.size().x } else { rect.left() };
+        ui.painter().galley(egui::pos2(left, top), name.clone(), look.muted);
+        ui.add(egui::Label::new(job).wrap());
+    });
+}
+
+/// The rest of the sentence round `words`, cut to a readable length. Empty when they are not there.
+pub(crate) fn around(source: &str, words: &str) -> (String, String) {
+    const MOST: usize = 48;
+    let Some(at) = source.find(words) else { return Default::default() };
+    let end = at + words.len();
+    let para = source[..at].rfind('\n').map_or(0, |n| n + 1);
+    let close = source[end..].find('\n').map_or(source.len(), |n| end + n);
+    let stops = [". ", "! ", "? "];
+    let from = stops.iter().filter_map(|s| source[para..at].rfind(s).map(|n| para + n + s.len())).max().unwrap_or(para);
+    let done = words.trim_end().ends_with(['.', '!', '?']);
+    let to = if done { end } else { stops.iter().filter_map(|s| source[end..close].find(s).map(|n| end + n + 1)).min().unwrap_or(close) };
+    let (mut before, mut after) = (source[from..at].to_owned(), source[end..to].to_owned());
+    if before.chars().count() > MOST {
+        let tail: String = before.chars().skip(before.chars().count() - MOST).collect();
+        before = format!("…{}", tail.split_once(' ').map_or(tail.as_str(), |(_, rest)| rest));
+    }
+    if after.chars().count() > MOST {
+        let head: String = after.chars().take(MOST).collect();
+        after = format!("{}…", head.rsplit_once(' ').map_or(head.as_str(), |(rest, _)| rest));
+    }
+    (before, after)
+}
+
+/// Runs of words, and whether each is only on this side.
+pub(crate) type Runs = Vec<(String, bool)>;
+
+/// The words of both versions, marked where they differ.
+pub(crate) fn difference(old: &str, new: &str) -> (Runs, Runs) {
+    let (a, b): (Vec<&str>, Vec<&str>) = (old.split_inclusive(' ').collect(), new.split_inclusive(' ').collect());
+    if a.len() * b.len() > 60_000 {
+        return (vec![(old.to_owned(), true)], vec![(new.to_owned(), true)]);
+    }
+    let same = |i: usize, j: usize| a[i].trim_end() == b[j].trim_end();
+    // The longest run of words both keep, from each pair of places on.
+    let mut kept = vec![vec![0u16; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            kept[i][j] = if same(i, j) { kept[i + 1][j + 1] + 1 } else { kept[i + 1][j].max(kept[i][j + 1]) };
+        }
+    }
+    fn push(runs: &mut Runs, word: &str, changed: bool) {
+        match runs.last_mut() {
+            Some((text, was)) if *was == changed => text.push_str(word),
+            _ => runs.push((word.to_owned(), changed)),
+        }
+    }
+    let (mut left, mut right) = (Runs::new(), Runs::new());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && same(i, j) {
+            push(&mut left, a[i], false);
+            push(&mut right, b[j], false);
+            (i, j) = (i + 1, j + 1);
+        } else if j == b.len() || (i < a.len() && kept[i + 1][j] >= kept[i][j + 1]) {
+            push(&mut left, a[i], true);
+            i += 1;
+        } else {
+            push(&mut right, b[j], true);
+            j += 1;
+        }
+    }
+    (left, right)
 }
 
 fn coach(app: &mut WordApp, ui: &mut Ui) {
@@ -1676,12 +1994,26 @@ pub fn show_samples(app: &mut WordApp) {
             replacement: "They are going".to_owned(),
             why: "“Their” shows ownership; this needs “they are”.".to_owned(),
         }),
+        Card::Suggestion(Suggestion {
+            kind: Kind::Clearer,
+            original: "is the obvious reason".to_owned(),
+            replacement: "is the reason people give first".to_owned(),
+            why: "“Obvious” can sound short with the reader.".to_owned(),
+        }),
     ];
-    // What Go gives for "correct this" in a paragraph: the before and the after.
+    // What Go says first, above the corrections it brings.
+    st.cards.insert(
+        0,
+        Card::Text {
+            task: Task::Instruct { instruction: "can this be sent as is?".to_owned(), target: Target::Document },
+            text: "Not yet. It needs two corrections first, both below. Nothing else is wrong.".to_owned(),
+        },
+    );
+    // What Go gives when most of a paragraph changes: the before and the after.
     st.cards.insert(
         0,
         Card::Rewrite {
-            task: Task::Instruct { instruction: "correct this".to_owned(), target: Target::Paragraph },
+            task: Task::Instruct { instruction: "correct this".to_owned(), target: Target::Document },
             original: "Rent is the obvious reason, but its not the best one. A shared room put your work next to work you would never of seen otherwise."
                 .to_owned(),
             replacement: "Rent is the obvious reason, but it’s not the best one. A shared room puts your work next to work you would never have seen otherwise."
@@ -1689,6 +2021,8 @@ pub fn show_samples(app: &mut WordApp) {
             scope: Scope::Document,
         },
     );
+    st.source = "Every Thursday evening the studio fills up. We recieve people from six streets away. Their going to share the room because rent is the obvious reason.".to_owned();
+    st.optional_open = true;
     st.input = "correct this".to_owned();
     st.fixes = vec![
         FixCard {
@@ -1745,8 +2079,8 @@ pub fn show_samples(app: &mut WordApp) {
     let text = "Rent is the obvious reason, but its not the best one. A shared room put your work next to work you would never of seen otherwise."
         .to_owned();
     let document = app.session.document_id();
-    let task = Task::Instruct { instruction: "correct this".to_owned(), target: Target::Paragraph };
-    let scope = Scope::Paragraph { anchor: Value::Null, focus: Value::Null };
+    let task = Task::Instruct { instruction: "correct this".to_owned(), target: Target::Document };
+    let scope = Scope::Document;
     app.assistant.planned = Some(Planned { request: Request::new(task, text), scope, provider: Provider::Claude, test: false, document });
 }
 
@@ -1803,12 +2137,10 @@ pub(crate) fn sending(planned: &Planned) -> String {
     }
     let what = match planned.scope {
         Scope::Selection { .. } => fmt(tl!("This sends your selection to {provider}: {n} words in all."), &values),
-        Scope::Paragraph { .. } => fmt(tl!("This sends the paragraph your cursor is in to {provider}: {n} words in all."), &values),
         Scope::Whole { .. } => fmt(tl!("This sends the whole document to {provider}: {n} words in all."), &values),
-        Scope::Blank if request.text.trim().is_empty() => {
+        Scope::Blank => {
             fmt(tl!("This sends what you asked for to {provider}: {n} words in all. Your document is empty, so nothing else goes."), &values)
         }
-        Scope::Blank => fmt(tl!("This sends what you asked for, and the whole document as background, to {provider}: {n} words in all."), &values),
         Scope::Document => fmt(tl!("Nothing is selected, so this sends the whole document to {provider}: {n} words in all."), &values),
     };
     if request.history.is_empty() {
