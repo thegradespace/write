@@ -49,6 +49,7 @@ mod reading;
 mod reading_metrics;
 mod revision_tip;
 pub(crate) mod rulers;
+mod scroll_bar;
 mod source;
 mod story;
 
@@ -899,6 +900,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
     let mut caret_after = None;
     let mut body_rect = full;
     let mut body_view = None;
+    let mut page_rects: Vec<Rect> = Vec::new();
     let mut ran = false;
     let mut fix = ScrollFix::default();
     // The caret the follow wants whose page the pass did not place: its page, the page's height and the caret.
@@ -925,6 +927,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
         .show(ui, |ui, body| {
             body_rect = body.rect;
             body_view = Some(body.view);
+            page_rects = body.pages.iter().map(|page| page.rect).collect();
             // Canvas controls take their presses first, then the tool host runs, then the caret shows over them.
             TextMarks::over(body.pages).areas(&areas).show_at(ui, body.rect);
             gridlines::show(app, ui, layout, body);
@@ -986,6 +989,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
                 crate::mini_toolbar::show(app, ui, body);
             }
         });
+    scroll_bar::slim(ui, body_rect, &page_rects, animations);
     let caret = caret_after.or(caret);
     app.canvas.page_keys = source.into_keys();
     let side = out.spacing.side as f32;

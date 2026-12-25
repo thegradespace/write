@@ -31,7 +31,66 @@ pub(super) fn apply_paragraph_style(s: &mut Session, name: &str) -> CmdResult {
     apply_named_style(s, name, false)
 }
 
+/// Apply a style, keeping text written in the user's own handwriting in it: a heading in a handwritten letter
+/// takes the heading's size and colour, not its font.
 fn apply_named_style(s: &mut Session, name: &str, use_linked_char: bool) -> CmdResult {
+    let before = shown_fonts(s);
+    let done = apply_named_style_as_word(s, name, use_linked_char)?;
+    keep_handwriting(s, before)?;
+    Ok(done)
+}
+
+/// The font a stretch of a paragraph shows in; `None` for the range is the paragraph mark.
+type ShownFont = (Option<std::ops::Range<usize>>, String);
+
+/// The fonts the selected paragraphs show in, stretch by stretch.
+fn shown_fonts(s: &Session) -> Vec<(wordcraft_doc::Path, Vec<ShownFont>)> {
+    let story = s.sel.focus.story;
+    let of = |path: wordcraft_doc::Path| {
+        let para = s.doc.para(story, &path)?;
+        let font = |c: &CharProps| s.doc.styles.resolve_char(para.props.style.as_deref(), c).font.to_string();
+        let mut fonts: Vec<ShownFont> = para.run_ranges().map(|(range, c)| (Some(range), font(c))).collect();
+        fonts.push((None, font(&para.mark)));
+        Some((path, fonts))
+    };
+    crate::cmd::selected_paths(s).into_iter().filter_map(of).collect()
+}
+
+/// Set the handwriting font again wherever `before` showed one and the style just applied brought an ordinary text
+/// font (the document's heading or body font). A style with a font of its own, such as one for code, keeps it.
+fn keep_handwriting(s: &mut Session, before: Vec<(wordcraft_doc::Path, Vec<ShownFont>)>) -> Result<(), CmdError> {
+    let after = shown_fonts(s);
+    let story = s.sel.focus.story;
+    let settings = &s.doc.settings;
+    let ordinary = [Some(settings.major_font.to_string()), Some(settings.minor_font.to_string()), s.doc.styles.default_chr.font.clone()];
+    let mut hands: Option<Vec<String>> = None;
+    for ((path, before), (_, after)) in before.into_iter().zip(after) {
+        for (range, font) in before {
+            let brought = after.iter().find(|(now, _)| match (&range, now) {
+                (Some(was), Some(now)) => now.start <= was.start && was.start < now.end,
+                (None, None) => true,
+                _ => false,
+            });
+            if !brought.is_some_and(|(_, now)| *now != font && ordinary.iter().flatten().any(|o| o == now)) {
+                continue;
+            }
+            // The handwritings are read from their folder, so only once a font has changed.
+            if !hands.get_or_insert_with(crate::cmd::handwriting::all_families).iter().any(|hand| hand.eq_ignore_ascii_case(&font)) {
+                continue;
+            }
+            let para = s.doc.para_mut(story, &path)?;
+            match range {
+                Some(range) => para.format(range.start, range.end, &|c: &mut CharProps| c.font = Some(font.clone()))?,
+                None => para.mark.font = Some(font),
+            }
+            para.touch();
+        }
+    }
+    Ok(())
+}
+
+/// Apply a style as Word does, direct formatting included.
+fn apply_named_style_as_word(s: &mut Session, name: &str, use_linked_char: bool) -> CmdResult {
     let id = style_id(s, name)?;
     let style = s.doc.styles.get(&id);
     let kind = style.map(|x| x.kind).unwrap_or_default();

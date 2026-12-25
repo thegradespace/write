@@ -1135,6 +1135,10 @@ fn the_handwriting_card_shows_only_with_a_handwriting_font() {
     assert_ne!(app.session.document_id(), work, "a new document, beside the work");
     assert_eq!(app.session.doc.plain_text(wordcraft_doc::StoryRef::Body), "", "a blank one");
     assert_eq!(app.session.doc.styles.default_chr.font.as_deref(), Some("Test Hand"), "written in the handwriting");
+    for style in ["Normal", "Title", "Heading1", "Heading3"] {
+        let shown = app.session.doc.styles.resolve_char(Some(style), &wordcraft_doc::CharProps::default());
+        assert_eq!(shown.font.to_string(), "Test Hand", "{style} is in the handwriting too");
+    }
 }
 
 /// The rail's text reads on the rail in both Gradespace themes: page rows, the group heading and the rows that need a

@@ -70,6 +70,73 @@ fn five_are_kept_and_removing_makes_room(s: &mut Session) {
     assert!(names(&s.run("handwriting.list", &json!({})).unwrap()).is_empty());
 }
 
+/// The fonts the first paragraph shows in: each run's, then its mark's.
+fn shown(s: &Session) -> Vec<String> {
+    let para = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+    let props = para.run_ranges().map(|(_, c)| c).chain(std::iter::once(&para.mark));
+    props.map(|c| s.doc.styles.resolve_char(para.props.style.as_deref(), c).font.to_string()).collect()
+}
+
+fn size(s: &Session) -> f32 {
+    let para = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+    s.doc.styles.resolve_char(para.props.style.as_deref(), para.props_at(1)).size
+}
+
+/// A heading in a handwritten letter keeps the handwriting and takes the heading's size; other fonts and styles with
+/// a font of their own do as before.
+fn headings_keep_the_handwriting() {
+    const HAND: &str = "Sample Hand";
+    let all_in = |s: &Session, font: &str| shown(s).iter().all(|f| f == font);
+    // The whole page is in the handwriting: the document's own font.
+    for (what, select) in [("a caret", false), ("the whole line", true)] {
+        let mut s = Session::new(wordcraft_doc::Document::new());
+        s.run("format.setDefault", &json!({"props": {"font": HAND}, "scope": "document"})).unwrap();
+        s.run("text.insert", &json!({"text": "Dear Dad,"})).unwrap();
+        if select {
+            s.run("select.all", &json!({})).unwrap();
+        }
+        let body = size(&s);
+        s.run("para.style", &json!({"style": "Heading1"})).unwrap();
+        assert!(all_in(&s, HAND), "{what}: {:?}", shown(&s));
+        assert!(size(&s) > body, "{what}: the heading's size");
+        s.run("edit.undo", &json!({})).unwrap();
+        assert_eq!(size(&s), body, "{what}: one undo takes the heading off");
+        assert!(all_in(&s, HAND), "{what}: {:?}", shown(&s));
+    }
+    // Part of a line takes the heading's linked character style, in the handwriting.
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("format.setDefault", &json!({"props": {"font": HAND}, "scope": "document"})).unwrap();
+    s.run("text.insert", &json!({"text": "Dear Dad,"})).unwrap();
+    s.sel = crate::Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, 4) };
+    s.run("para.style", &json!({"style": "Heading1"})).unwrap();
+    assert!(all_in(&s, HAND), "part of a line: {:?}", shown(&s));
+    // A heading chosen before anything is written.
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("format.setDefault", &json!({"props": {"font": HAND}, "scope": "document"})).unwrap();
+    s.run("para.style", &json!({"style": "Heading1"})).unwrap();
+    s.run("text.insert", &json!({"text": "Dear Dad,"})).unwrap();
+    assert!(all_in(&s, HAND), "an empty line: {:?}", shown(&s));
+    // Handwriting set on the text itself, in an ordinary document: there and back to Normal.
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("text.insert", &json!({"text": "Dear Dad,"})).unwrap();
+    s.run("select.all", &json!({})).unwrap();
+    s.run("format.font", &json!({"name": HAND})).unwrap();
+    for style in ["Heading1", "Normal"] {
+        s.run("para.style", &json!({"style": style})).unwrap();
+        assert!(all_in(&s, HAND), "{style}: {:?}", shown(&s));
+    }
+    // A style with a font of its own brings it.
+    s.run("styles.modify", &json!({"style": "Heading2", "chr": {"font": "JetBrains Mono"}})).unwrap();
+    s.run("para.style", &json!({"style": "Heading2"})).unwrap();
+    assert!(all_in(&s, "JetBrains Mono"), "{:?}", shown(&s));
+    // Any other font gives way to the heading's, as in Word.
+    s.run("para.style", &json!({"style": "Normal"})).unwrap();
+    s.run("select.all", &json!({})).unwrap();
+    s.run("format.font", &json!({"name": "JetBrains Mono"})).unwrap();
+    s.run("para.style", &json!({"style": "Heading1"})).unwrap();
+    assert!(!shown(&s).iter().any(|f| f == "JetBrains Mono"), "{:?}", shown(&s));
+}
+
 #[test]
 fn a_saved_handwriting_becomes_fonts_and_at_most_five_are_kept() {
     const TEXT: &str = "A quick note, written by hand: 0123456789";
@@ -102,6 +169,7 @@ fn a_saved_handwriting_becomes_fonts_and_at_most_five_are_kept() {
     assert!(got["handwriting"]["glyphs"]["A"]["strokes"].as_array().is_some_and(|strokes| !strokes.is_empty()), "the strokes of A are kept");
 
     names_are_used_once(&mut s);
+    headings_keep_the_handwriting();
 
     // Renamed: the fonts move to the new name and the old families are gone.
     let mut renamed = got["handwriting"].clone();

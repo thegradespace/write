@@ -113,6 +113,11 @@ fn families(hw: &Handwriting) -> Vec<String> {
     out
 }
 
+/// The font families of every handwriting that can be read.
+pub(super) fn all_families() -> Vec<String> {
+    all().map(|kept| kept.iter().flat_map(families).collect()).unwrap_or_default()
+}
+
 fn remove_fonts(hw: &Handwriting) {
     for family in families(hw) {
         // Not installed (nothing was written yet, or the font folder was emptied by hand) is fine.

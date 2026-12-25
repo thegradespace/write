@@ -216,12 +216,14 @@ fn handwriting_card(ui: &mut Ui, least: Option<LeastWidth>, start: &Cell<bool>) 
 }
 
 /// A new blank document whose body font is `family`: File › New's blank document, then the document's default font
-/// (Set As Default for this document only, which sets the Normal style's font too).
+/// (Set As Default for this document only, which sets the Normal style's font too) and its heading font.
 fn start_handwritten_page(app: &mut WordApp, family: &str) {
     if app.run("file.new", json!({"template": "blank"})).is_err() {
         return;
     }
     let _ = app.run("format.setDefault", json!({"props": {"font": family}, "scope": "document"}));
+    app.session.join_next_undo();
+    let _ = app.run("design.themeFonts", json!({"heading": family}));
     app.ui.backstage = false;
     app.canvas.focus_page_after_pass();
 }

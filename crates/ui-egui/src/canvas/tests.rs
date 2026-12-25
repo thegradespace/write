@@ -4108,3 +4108,77 @@ fn text_cursor_by_shell_uses_painted_ibeam_only_on_native_windows() {
     assert_eq!(super::input::text_cursor(&ShellInfo::default().os(Os::Linux).runtime(Runtime::Native)), Cursor::System(BehaviorCursorIcon::Text));
     assert_eq!(super::input::text_cursor(&ShellInfo::default().os(Os::Windows).runtime(Runtime::Web)), Cursor::System(BehaviorCursorIcon::Text));
 }
+
+/// The slim scroll bar: a thin line at rest, wider under the pointer, and the drag still scrolls the pages.
+#[test]
+fn the_page_scroll_bar_is_slim_widens_under_the_pointer_and_still_drags() {
+    use egui::{Event, PointerButton, Shape};
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    let body = (0..260).map(|n| format!("Line {n} of the body text")).collect::<Vec<_>>().join("\n");
+    a.run("text.insert", json!({"text": body, "raw": true, "paragraphs": true})).unwrap();
+    a.run("caret.docStart", json!({})).unwrap();
+    let mut h = crate::test_harness::builder().with_size(egui::vec2(1000.0, 700.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    steps(&mut h, 10);
+    let view = h.state().canvas.view_rect().expect("the canvas has been shown");
+    let thumb = |h: &H, width: f32| {
+        let mut found = None;
+        // The bar is one shape of two: its track, then its line.
+        for clipped in &h.output().shapes {
+            if let Shape::Vec(parts) = &clipped.shape
+                && let [Shape::Rect(_), Shape::Rect(r), ..] = parts.as_slice()
+                && (r.rect.width() - width).abs() < 0.1
+                && r.rect.right() > view.right() - 20.0
+                && r.rect.height() > 10.0
+                && r.fill != egui::Color32::TRANSPARENT
+            {
+                found = Some(r.rect);
+            }
+        }
+        found
+    };
+    let at_rest = thumb(&h, 6.0).expect("a thin line at rest");
+    assert!(at_rest.height() < view.height() / 2.0, "it shows the share in view: {at_rest:?}");
+    let grab = at_rest.center();
+    h.event(Event::PointerMoved(grab));
+    steps(&mut h, 20);
+    assert!(thumb(&h, 10.0).is_some(), "wider under the pointer");
+    let before = h.state().canvas.view.offset.1;
+    let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.event(button(grab, true));
+    steps(&mut h, 2);
+    h.event(Event::PointerMoved(grab + egui::vec2(0.0, 120.0)));
+    steps(&mut h, 4);
+    assert!(h.state().canvas.view.offset.1 > before + 200.0, "the drag scrolls the pages");
+    let dragged = thumb(&h, 10.0).expect("the line while dragged");
+    assert!((dragged.center().y - grab.y - 120.0).abs() < 4.0, "it stays under the pointer: {dragged:?}");
+    h.event(button(grab + egui::vec2(0.0, 120.0), false));
+    h.event(Event::PointerMoved(view.center()));
+    steps(&mut h, 30);
+    assert!(thumb(&h, 6.0).is_some(), "thin again");
+    // Zoomed until the page is wider than the window, the bar along the bottom is slim as well.
+    h.state_mut().run("view.zoom", json!({"value": 300})).unwrap();
+    steps(&mut h, 40);
+    let slim_bars = |h: &H| {
+        let mut sizes = Vec::new();
+        for clipped in &h.output().shapes {
+            if let Shape::Vec(parts) = &clipped.shape {
+                sizes.extend(parts.iter().filter_map(|part| match part {
+                    Shape::Rect(r) if (r.rect.width() - 6.0).abs() < 0.1 || (r.rect.height() - 6.0).abs() < 0.1 => {
+                        Some(r.rect.width() > r.rect.height())
+                    }
+                    _ => None,
+                }));
+            }
+        }
+        sizes
+    };
+    let slim = slim_bars(&h);
+    assert!(slim.contains(&true) && slim.contains(&false), "both bars are thin lines: {slim:?}");
+}
