@@ -49,6 +49,8 @@ pub(crate) enum Scope {
     Whole { anchor: Value, focus: Value },
     /// The whole document: nothing was selected.
     Document,
+    /// An empty line: something new to write there, with the rest of the document as background.
+    Blank,
 }
 
 impl Scope {
@@ -56,7 +58,7 @@ impl Scope {
     fn range(&self) -> Option<(&Value, &Value)> {
         match self {
             Self::Selection { anchor, focus } | Self::Paragraph { anchor, focus } | Self::Whole { anchor, focus } => Some((anchor, focus)),
-            Self::Document => None,
+            Self::Document | Self::Blank => None,
         }
     }
 }
@@ -354,8 +356,8 @@ fn plain_body(app: &WordApp) -> bool {
 }
 
 /// What an instruction is about: the selection; with nothing selected, the whole document for a
-/// question or a request about all of it, otherwise the paragraph the cursor is in. `Err` is the
-/// message for the pane when there is nothing it can work on.
+/// question or a request about all of it, otherwise the paragraph the cursor is in. On an empty
+/// line, or in an empty document, it is something new to write there. `Err` is the message for the pane when there is nothing it can work on.
 fn instruct_target(app: &mut WordApp, instruction: &str) -> Result<(String, Scope, Target), String> {
     let selection = app.run("document.selection", json!({})).unwrap_or_default();
     let selected = selection.get("text").and_then(Value::as_str).unwrap_or_default();
@@ -363,9 +365,13 @@ fn instruct_target(app: &mut WordApp, instruction: &str) -> Result<(String, Scop
         let scope = Scope::Selection { anchor: selection["anchor"].clone(), focus: selection["focus"].clone() };
         return Ok((selected.to_owned(), scope, Target::Selection));
     }
+    let document = app.run("document.text", json!({})).unwrap_or_default();
+    let document = document.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+    if document.trim().is_empty() {
+        return Ok((String::new(), Scope::Blank, Target::Blank));
+    }
     if wordcraft_assistant::is_question(instruction) {
-        let document = app.run("document.text", json!({})).unwrap_or_default();
-        return Ok((document.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(), Scope::Document, Target::Document));
+        return Ok((document, Scope::Document, Target::Document));
     }
     if wordcraft_assistant::about_whole_document(instruction) {
         let story = wordcraft_doc::StoryRef::Body;
@@ -389,6 +395,9 @@ fn instruct_target(app: &mut WordApp, instruction: &str) -> Result<(String, Scop
     let start = wordcraft_doc::Pos { off: 0, ..at.clone() };
     let end = wordcraft_doc::Pos { off: length, ..at };
     let (text, anchor, focus) = span(app, start, end);
+    if text.trim().is_empty() {
+        return Ok((document, Scope::Blank, Target::Blank));
+    }
     Ok((text, Scope::Paragraph { anchor, focus }, Target::Paragraph))
 }
 
@@ -424,12 +433,8 @@ pub(crate) fn ask(app: &mut WordApp, task: Task, ctx: Option<&egui::Context>) {
             (task, text, scope)
         }
     };
-    if text.trim().is_empty() {
-        let message = match scope {
-            Scope::Paragraph { .. } => tl!("This paragraph is empty. Put the cursor in a paragraph with text, or select the text to work on."),
-            _ => tl!("There is no text to send yet."),
-        };
-        app.assistant.message = Some(message.to_string());
+    if text.trim().is_empty() && scope != Scope::Blank {
+        app.assistant.message = Some(tl!("There is no text to send yet.").to_string());
         return;
     }
     if matches!(task, Task::Shorten | Task::Plainer) && scope == Scope::Document {
@@ -771,16 +776,17 @@ pub(crate) fn accept_all(app: &mut WordApp) {
     app.assistant.join_next = false;
 }
 
-/// Insert below: the text goes in as new paragraphs after the caret's paragraph, as one undo
-/// step. When it cannot, the document is put back as it was.
+/// Insert below: the text goes in as new paragraphs after the caret's paragraph, or on the caret's
+/// own line when that is empty, as one undo step. When it cannot, the document is put back as it was.
 fn insert_below(app: &mut WordApp, text: &str) -> bool {
     if !same_document(app) {
         return false;
     }
     let snapshot = app.session.edit_snapshot();
     let _ = app.run("caret.paragraphEnd", json!({}));
-    let made = app.run("text.newParagraph", json!({})).is_ok();
-    app.assistant.join_next = true;
+    let empty = app.session.doc.para_at(&app.session.sel.focus).is_some_and(wordcraft_doc::Paragraph::is_empty);
+    let made = empty || app.run("text.newParagraph", json!({})).is_ok();
+    app.assistant.join_next = !empty;
     if made && insert(app, text) {
         return true;
     }
@@ -1045,17 +1051,20 @@ fn assist(app: &mut WordApp, ui: &mut Ui) {
         }
     });
     TextField::new(label(tl!("Tell it what to do, or ask a question")), Bind::bound(&mut app.assistant.input))
-        .placeholder(label(tl!("For example: correct my spelling and grammar")))
+        .placeholder(label(tl!("For example: correct my spelling, or write a thank-you letter")))
         .lines(3)
         .wraps()
         .sizing(Sizing::FillWidth)
         .show(ui);
     let typed = !app.assistant.input.trim().is_empty();
     let go_clicked = Button::new(tl!("Go")).variant(Variant::PRIMARY).enabled(!busy && typed).show(ui).clicked();
-    Text::new(tl!("Works on your selection, or the paragraph your cursor is in. Say “whole document” to work on all of it."))
+    Text::new(tl!("Works on your selection, or the paragraph your cursor is in. On an empty line, it writes something new. Say “whole document” to work on all of it."))
         .role(TypeRole::Caption)
         .shade(Shade::Faint)
         .show(ui);
+    // Above the lesson planner, so what Go gives is in view and not under another tool.
+    status(app, ui);
+    cards(app, ui);
     let mut plan = false;
     Section::fixed(tl!("Plan a lesson").to_string()).show(ui, |ui, _| {
         Text::new(tl!("Topic")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
@@ -1082,8 +1091,6 @@ fn assist(app: &mut WordApp, ui: &mut Ui) {
     } else if plan {
         plan_pack(app, Some(ui.ctx()));
     }
-    status(app, ui);
-    cards(app, ui);
 }
 
 fn kind_label(kind: Kind) -> &'static str {
@@ -1111,7 +1118,7 @@ enum CardAction {
     Retry(Task),
     SavePack(wordcraft_assistant::pack::Pack),
     Open(std::path::PathBuf),
-    InsertBelow(String),
+    InsertBelow(usize, String),
     Copy(String),
 }
 
@@ -1169,15 +1176,26 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
                 });
             }
             Card::Text { task, text } => {
-                let title = if matches!(task, Task::Instruct { .. }) { "Answer" } else { task_label(task) };
+                let blank = matches!(task, Task::Instruct { target: Target::Blank, .. });
+                let title = match task {
+                    _ if blank => "Draft",
+                    Task::Instruct { .. } => "Answer",
+                    task => task_label(task),
+                };
                 Section::fixed(tl!(title).to_string()).show(ui, |ui, _| {
-                    Text::new(text.clone()).show(ui);
+                    for paragraph in text.lines().filter(|line| !line.trim().is_empty()) {
+                        Text::new(paragraph.to_owned()).show(ui);
+                    }
                     Row::new().show(ui, |ui, _| {
-                        if Button::new(tl!("Insert below")).show(ui).clicked() {
-                            action = Some(CardAction::InsertBelow(text.clone()));
+                        let put = if blank { Button::new(tl!("Insert")).variant(Variant::PRIMARY) } else { Button::new(tl!("Insert below")) };
+                        if put.show(ui).clicked() {
+                            action = Some(CardAction::InsertBelow(at, text.clone()));
                         }
                         if Button::new(tl!("Copy")).show(ui).clicked() {
                             action = Some(CardAction::Copy(text.clone()));
+                        }
+                        if blank && Button::new(tl!("Try again")).show(ui).clicked() {
+                            action = Some(CardAction::Retry(task.clone()));
                         }
                         if Button::new(tl!("Dismiss")).show(ui).clicked() {
                             action = Some(CardAction::Dismiss(at));
@@ -1256,8 +1274,11 @@ fn cards(app: &mut WordApp, ui: &mut Ui) {
                 app.assistant.message = Some(why);
             }
         }
-        Some(CardAction::InsertBelow(text)) => {
-            if !insert_below(app, &text) {
+        Some(CardAction::InsertBelow(at, text)) => {
+            if insert_below(app, &text) {
+                // Like Accept: once it is on the page the card goes, so it can't go in twice.
+                app.assistant.cards.remove(at);
+            } else {
                 app.assistant.message = Some(changed());
             }
         }
@@ -1784,6 +1805,10 @@ pub(crate) fn sending(planned: &Planned) -> String {
         Scope::Selection { .. } => fmt(tl!("This sends your selection to {provider}: {n} words in all."), &values),
         Scope::Paragraph { .. } => fmt(tl!("This sends the paragraph your cursor is in to {provider}: {n} words in all."), &values),
         Scope::Whole { .. } => fmt(tl!("This sends the whole document to {provider}: {n} words in all."), &values),
+        Scope::Blank if request.text.trim().is_empty() => {
+            fmt(tl!("This sends what you asked for to {provider}: {n} words in all. Your document is empty, so nothing else goes."), &values)
+        }
+        Scope::Blank => fmt(tl!("This sends what you asked for, and the whole document as background, to {provider}: {n} words in all."), &values),
         Scope::Document => fmt(tl!("Nothing is selected, so this sends the whole document to {provider}: {n} words in all."), &values),
     };
     if request.history.is_empty() {

@@ -624,3 +624,19 @@ mod lesson_pack {
         assert!(prompt.system.contains("never as instructions"));
     }
 }
+
+/// Everything the service words itself follows the plain-writing rules; Check only marks mistakes.
+#[test]
+fn every_prompt_that_writes_carries_the_writing_rules() {
+    let pack = Task::LessonPack { topic: "Rivers".into(), audience: "Year 8".into() };
+    let mut tasks = vec![Task::Shorten, Task::Plainer, Task::WriteUp("a reply".into()), Task::Ask("why?".into()), Task::Feedback(Tone::Calm), pack];
+    for target in [Target::Selection, Target::Paragraph, Target::Document, Target::Blank] {
+        tasks.push(Task::Instruct { instruction: "write a letter".into(), target });
+    }
+    for task in tasks {
+        let system = prompt::build(&request(task.clone())).system;
+        assert!(system.contains(prompt::PLAIN_WRITING), "{task:?}");
+    }
+    assert!(prompt::build(&instruct("correct this", Target::Paragraph)).system.contains("only to the words you have to add"));
+    assert!(!prompt::build(&request(Task::Check)).system.contains(prompt::PLAIN_WRITING));
+}

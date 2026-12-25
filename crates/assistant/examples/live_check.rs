@@ -90,6 +90,12 @@ fn cases() -> Vec<Case> {
     add("ask-letter-missing", "letter", Task::Ask("what time does the opening start?".to_owned()));
     // What the Assistant box sends for "correct the whole letter" with nothing selected.
     add("instruct-correct-letter", "letter", Task::Instruct { instruction: "Correct the whole letter.".to_owned(), target: Target::Document });
+    // "Writing a letter to my Dad…" typed in an empty document.
+    add(
+        "draft-letter",
+        "blank",
+        Task::Instruct { instruction: "Writing a letter to my Dad, thanking him for all his support".to_owned(), target: Target::Blank },
+    );
     add("feedback-balanced-french", "french", Task::Feedback(Tone::Balanced));
     for s in ["essay", "fiction"] {
         for (label, tone) in [("calm", Tone::Calm), ("balanced", Tone::Balanced), ("harsh", Tone::Harsh)] {

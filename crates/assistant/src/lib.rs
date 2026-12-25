@@ -122,6 +122,9 @@ pub enum Target {
     Paragraph,
     /// The whole document.
     Document,
+    /// Nothing: the cursor is on an empty line, so the writer wants something new there. What is
+    /// sent is the rest of the document, as background, and may be empty.
+    Blank,
 }
 
 /// The longest document an instruction may rewrite whole, in words. A longer one is too slow to

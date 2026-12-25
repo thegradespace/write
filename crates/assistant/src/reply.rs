@@ -1,7 +1,7 @@
 //! Reading the service's answer. Replies are checked against the text that was sent, so a
 //! suggestion about words that are not in the document never reaches the page.
 
-use crate::{Error, Outcome, Request, Task};
+use crate::{Error, Outcome, Request, Target, Task};
 
 /// What a Check suggestion is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +39,7 @@ pub fn parse(request: &Request, reply: &str) -> Result<Outcome, Error> {
         Task::Check => Ok(Outcome::Suggestions(suggestions(&request.text, reply)?)),
         Task::Shorten | Task::Plainer => non_empty(reply).map(|t| Outcome::Rewrite(unwrap_text(t))),
         Task::WriteUp(_) | Task::Ask(_) => non_empty(reply).map(|t| Outcome::Text(unwrap_text(t))),
+        Task::Instruct { target: Target::Blank, .. } => instructed(reply).map(drafted),
         Task::Instruct { .. } => instructed(reply),
         Task::Feedback(_) => Ok(Outcome::Fixes(fixes(&request.text, reply)?)),
         Task::Retone { fixes: before, .. } => Ok(Outcome::Fixes(retoned(before, reply)?)),
@@ -63,6 +64,17 @@ fn instructed(reply: &str) -> Result<Outcome, Error> {
     let end = body.find(&format!("</{tag}>")).ok_or_else(|| Error::BadReply("unfinished".to_owned()))?;
     let inner = non_empty(body[..end].trim())?;
     Ok(if tag == "rewrite" { Outcome::Rewrite(unwrap_text(inner)) } else { Outcome::Text(unwrap_text(inner)) })
+}
+
+/// Something new for an empty line. There was no text to rewrite, so it is always text to insert,
+/// and its empty lines go: each would become an empty paragraph on the page.
+fn drafted(outcome: Outcome) -> Outcome {
+    match outcome {
+        Outcome::Rewrite(text) | Outcome::Text(text) => {
+            Outcome::Text(text.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n"))
+        }
+        other => other,
+    }
 }
 
 fn non_empty(reply: &str) -> Result<&str, Error> {

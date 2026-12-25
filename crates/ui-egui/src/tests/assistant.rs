@@ -742,3 +742,118 @@ fn the_lesson_pack_card_shows_the_plan_and_where_it_was_saved() {
     assert!(h.query_all_by_label_contains("Saved in /Users/t/Documents/Lesson packs/Rivers").next().is_some());
     assert!(h.query_by_label("Open worksheet").is_some() && h.query_by_label("Save lesson pack").is_none());
 }
+
+const LETTER: &str = "<answer>Dear Dad,\n\nThank you for everything.\n\nWith love,\n[your name]</answer>";
+const ASKED: &str = "Writing a letter to my Dad, thanking him for all his support";
+
+#[test]
+fn go_in_an_empty_document_writes_something_new_and_insert_puts_it_on_the_page() {
+    let (mut a, service) = app_with("", LETTER);
+    a.assistant.input = ASKED.into();
+    a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
+    let before = text(&mut a);
+    let mut h = harness(a);
+    h.run_steps(4);
+    h.get_by_label("Go").click();
+    h.run_steps(3);
+    let planned = h.state().assistant.planned.clone().expect("Go asks before sending; it does not refuse an empty page");
+    assert!(matches!(planned.request.task, Task::Instruct { target: Target::Blank, .. }));
+    let asked = assistant::sending(&planned);
+    assert!(asked.contains("12 words") && asked.contains("nothing else goes"), "{asked}");
+    h.get_by_label("Send").click();
+    for _ in 0..400 {
+        h.run_steps(1);
+        if !h.state().assistant.cards.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(3);
+    assert!(service.asked.lock().unwrap()[0].contains(ASKED));
+    assert_eq!(text(h.state_mut()), before, "the draft alone changes nothing");
+    let (insert, lesson) = (h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").rect(), h.get_by_label("Plan lesson pack").rect());
+    assert!(insert.bottom() < lesson.top(), "the draft is above the lesson planner");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
+    h.run_steps(3);
+    assert_eq!(text(h.state_mut()), "Dear Dad,\nThank you for everything.\nWith love,\n[your name]", "no empty first line or gaps");
+    assert!(h.state().assistant.cards.is_empty(), "it can't go in twice");
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(text(h.state_mut()), before, "one undo takes the draft back");
+}
+
+#[test]
+fn go_on_an_empty_line_sends_the_document_as_background_and_fills_that_line() {
+    let (mut a, service) = app_with("", "<rewrite>See you on Friday.</rewrite>");
+    a.run("text.insert", json!({"text": "Dear Sam,\n\nBest wishes.", "raw": true, "paragraphs": true})).unwrap();
+    caret_in(&mut a, 1, 0);
+    a.assistant.input = "write a line saying I'll see him on Friday".into();
+    assistant::go(&mut a, None);
+    let asked = assistant::sending(a.assistant.planned.as_ref().unwrap());
+    assert!(asked.contains("the whole document as background"), "{asked}");
+    assistant::confirm(&mut a, None);
+    settle(&mut a);
+    assert!(service.asked.lock().unwrap()[0].contains("Best wishes."));
+    assert!(service.systems.lock().unwrap()[0].contains("empty line"));
+    assert!(matches!(a.assistant.cards.as_slice(), [Card::Text { text, .. }] if text == "See you on Friday."), "{:?}", a.assistant.cards);
+}
+
+#[test]
+fn questions_and_whole_document_requests_also_work_on_an_empty_page() {
+    for typed in ["what should I say to my dad?", "write the whole letter for me", "thank my dad for everything"] {
+        let (mut a, _) = app_with("", LETTER);
+        a.assistant.input = typed.into();
+        assistant::go(&mut a, None);
+        assert!(a.assistant.planned.is_some(), "{typed}: {:?}", a.assistant.message);
+    }
+    // Check, which needs text, still says why it can't.
+    let (mut a, _) = app_with("", CHECK);
+    assistant::ask(&mut a, Task::Check, None);
+    assert_eq!(a.assistant.message.as_deref(), Some("There is no text to send yet."));
+}
+
+fn wheel(h: &mut egui_kittest::Harness<'static, WordApp>, by: f32) {
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, by),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: Default::default(),
+    });
+    h.run_steps(2);
+}
+
+/// A long answer runs past the bottom of the pane: the wheel over it brings the buttons under it
+/// into view.
+#[test]
+fn a_long_answer_scrolls_to_its_buttons() {
+    let long =
+        (0..40).map(|n| format!("Paragraph {n} of a long letter that goes on for a good few words more than one line holds.")).collect::<Vec<_>>();
+    let (mut a, _) = app_with("Dear Dad,", "");
+    a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
+    a.assistant.cards =
+        vec![Card::Text { task: Task::Instruct { instruction: "write a letter".into(), target: Target::Paragraph }, text: long.join("\n") }];
+    let mut h = harness(a);
+    h.run_steps(4);
+    let window = h.ctx.content_rect();
+    let start = h.get_by_label("Insert below").rect();
+    assert!(start.top() > window.bottom(), "the answer is longer than the pane: {start:?}");
+    let over = h.get_by_label_contains("Paragraph 0 of").rect().center();
+    h.event(egui::Event::PointerMoved(over));
+    h.run_steps(2);
+    for _ in 0..80 {
+        wheel(&mut h, -120.0);
+    }
+    h.run_steps(10);
+    // The last thing in the pane, so everything above it could be reached on the way.
+    let end = h.get_by_label_contains("Plans a slide deck").rect();
+    assert!(end.height() > 20.0 && end.bottom() <= window.bottom(), "the pane scrolled to its end: {end:?} in {window:?}");
+    for _ in 0..80 {
+        if h.get_by_label("Insert below").rect().top() > window.top() + 200.0 {
+            break;
+        }
+        wheel(&mut h, 60.0);
+    }
+    h.get_by_label("Insert below").click();
+    h.run_steps(3);
+    assert!(text(h.state_mut()).contains("Paragraph 39 of"), "and the button works there");
+}

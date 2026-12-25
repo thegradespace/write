@@ -104,7 +104,15 @@ impl Pane {
         let mut spec = PaneSpec::new(tl!(self.title()).to_owned(), self.default_state(), float);
         spec.limits = SizeLimits::at_least(vec2(size.pane.least, 0.0));
         spec.edges = PaneEdges::SIDES;
+        spec.collection_body = self.scrolls_itself();
         spec
+    }
+
+    /// Whether the pane brings its own scroll area. The pane area works out how far a body scrolls from a
+    /// measuring run that counts each wrapped paragraph as one line, so a pane of long paragraphs stops
+    /// short of its end; the Assistant's answers are just that.
+    fn scrolls_itself(self) -> bool {
+        self == Self::Assistant
     }
 
     /// The pane's place and docked width when the user has kept none.
@@ -167,7 +175,8 @@ impl Pane {
     }
 }
 
-/// Draws the body of `pane`. The pane area scrolls it, so no body brings a scroll area of its own.
+/// Draws the body of `pane`. The pane area scrolls it, so no body brings a scroll area of its own, except
+/// the one [`Pane::scrolls_itself`] names.
 fn pane_body(app: &mut WordApp, ui: &mut Ui, pane: Pane) {
     match pane {
         Pane::SmartArtText => crate::dialogs_smart_art::text_pane(app, ui),
@@ -181,7 +190,11 @@ fn pane_body(app: &mut WordApp, ui: &mut Ui, pane: Pane) {
         Pane::RestrictEditing => crate::restrict_pane::show(app, ui),
         Pane::Proofing => crate::proofing_pane::show(app, ui),
         Pane::Comments => comments(app, ui),
-        Pane::Assistant => crate::assistant::show(app, ui),
+        // The hidden measuring run draws nothing: the pane takes the room it is given, whatever is in it.
+        Pane::Assistant if ui.is_sizing_pass() => {}
+        Pane::Assistant => {
+            egui::ScrollArea::vertical().id_salt("gs-assistant-scroll").auto_shrink([false, false]).show(ui, |ui| crate::assistant::show(app, ui));
+        }
     }
 }
 
