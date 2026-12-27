@@ -376,6 +376,8 @@ fn in_use(s: &mut Session, path: &str, v: &Value) -> Result<Result<Option<crate:
     if !s.file_protection_enabled() || p::str(v, "data").is_some() {
         return Ok(Ok(None));
     }
+    // Before looking beside it: a confined session learns nothing about files outside its folders.
+    crate::file_access::check_read(path).map_err(CmdError::Failed)?;
     let Some(by) = s.foreign_owner(std::path::Path::new(path)) else { return Ok(Ok(None)) };
     match p::str(v, "inUse") {
         Some("readOnly") => Ok(Ok(Some(Opening::ReadOnly))),
