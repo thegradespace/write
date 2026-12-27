@@ -195,6 +195,22 @@ fn home_shows_the_paragraph_group_whole_in_a_1440_point_window() {
     assert!(shown("Borders"), "and its Borders button");
 }
 
+/// In a small window the text's own controls stay in view; the tools at the end give up their room instead.
+#[test]
+fn home_keeps_the_text_controls_in_a_small_window() {
+    for width in [900.0, 1024.0, 1100.0] {
+        let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+        let mut h = app_harness(app, vec2(width, 600.0));
+        if let Ok(dir) = std::env::var("WORDCRAFT_UI_SNAPSHOT_DIR") {
+            h.render().unwrap().save(format!("{dir}/ribbon-home-{width}.png")).unwrap();
+        }
+        let shown = |name: &str| h.query_all(By::new().label(name)).next().is_some();
+        for name in ["Font", "Font Size", "Bold", "Italic", "Underline"] {
+            assert!(shown(name), "{width}: {name} is in view");
+        }
+    }
+}
+
 pub(super) fn png_data() -> String {
     let img = image::RgbaImage::from_fn(20, 10, |x, y| {
         if x > 2 && x < 17 && y > 2 && y < 7 { image::Rgba([200, 30, 30, 255]) } else { image::Rgba([255, 255, 255, 255]) }

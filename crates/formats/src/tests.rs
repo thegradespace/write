@@ -1418,3 +1418,26 @@ fn odt_list_item_later_paragraphs_stay_in_the_item() {
     assert!(one < still && still < two, "{html}");
     assert!(html[one..still].matches("</li>").count() == 0, "later paragraph left item 1: {html}");
 }
+
+/// A footnote and an endnote are kept in the formats with no notes of their own: a number where each
+/// stands, and the notes at the end.
+#[test]
+fn notes_are_written_out_in_text_formats() {
+    use wordcraft_doc::{PartKind, StoryRef, para::NoteKind};
+    let mut doc = Document::new();
+    let mut p = Paragraph::with_text("Rent rose in May.", CharProps::default());
+    for (at, kind, part, words) in
+        [(17, NoteKind::Footnote, PartKind::Footnote, "Council figures, 2026."), (4, NoteKind::Endnote, PartKind::Endnote, "Before bills.")]
+    {
+        let id = doc.add_part(part, vec![para_block(Paragraph::with_text(words, CharProps::default()))]);
+        p.insert_object(at, InlineObject::NoteRef { kind, id, custom: String::new() }, &CharProps::default()).unwrap();
+    }
+    doc.body = vec![para_block(p)];
+    for ext in ["txt", "md", "html"] {
+        let out = String::from_utf8(export(ext, &doc).unwrap().unwrap()).unwrap().replace('\\', "");
+        assert!(out.contains("Rent[1] rose in May.[2]"), "{ext}: {out}");
+        let (first, second) = (out.find("[1] Before bills."), out.find("[2] Council figures, 2026."));
+        assert!(first.is_some() && first < second, "{ext}: {out}");
+    }
+    assert_eq!(doc.para(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().objects.len(), 2, "the document itself is unchanged");
+}

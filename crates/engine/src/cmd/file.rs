@@ -647,7 +647,11 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
     // Keeping both versions of a changed file (`file.settleChange`) moves to the new one, whatever
     // the format: the old file is the other person's from here.
     let moves = p::bool(v, "moveThere") == Some(true);
-    if own_file || moves || markdown_to_markdown || ["docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf", "json", "xml"].contains(&ext.as_str()) {
+    if own_file
+        || moves
+        || markdown_to_markdown
+        || ["docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf", "json", "xml"].contains(&ext.as_str())
+    {
         s.path = Some(path.clone());
         // The file this save wrote, not whatever is there by the time it is looked at again.
         s.disk_stamp = Some(stamp);

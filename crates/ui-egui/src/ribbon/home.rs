@@ -281,6 +281,9 @@ fn font_size_entries() -> &'static [Entry<String>] {
     })
 }
 
+/// The ribbon's width, in points, below which the Home tab folds its last groups together.
+const NARROW: f32 = 1200.0;
+
 pub(super) fn home(row: &mut RibbonRow<'_>, app: &mut WordApp) {
     // Read directly, not as a command: every command consumes the engine's pending undo joins, and
     // the ribbon draws between an input method's deletion and the commit that replaces it.
@@ -400,7 +403,7 @@ pub(super) fn home(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             });
         });
     });
-    row.group(ribbon_group("paragraph", "Paragraph", "paragraph", Some("para.dialog")), |ui| {
+    row.group(ribbon_group("paragraph", "Paragraph", "alignLeft", Some("para.dialog")), |ui| {
         let rp = app.session.doc.para_at(&app.session.sel.focus).map(|_| wordcraft_engine::cmd::para::selection_para(&app.session));
         let lists = wordcraft_engine::cmd::para::list_buttons(&app.session.doc, rp.as_ref().and_then(|r| r.numbering));
         // Alignment is shown as it reads on the page, so Left and Right swap in a right-to-left paragraph.
@@ -615,6 +618,27 @@ pub(super) fn home(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             });
         });
     });
+    // In a narrow window the tools at the end share one group of small buttons, which folds into one, so the text's
+    // own controls (font, size, bold, italic, alignment) stay in view instead of theirs.
+    if app.chrome.ribbon_width < NARROW {
+        row.group(ribbon_group("tools", "Tools", "pen", None), |ui| {
+            let button = |ui: &mut Ui, icon: &'static str, label: &str, command: CommandRef| {
+                Button::command(command).icon(crate::icons::spec(icon)).label(tl!(label).to_string()).tooltip(tl!(label).to_string()).show(ui);
+            };
+            Stack::new().gap(Gap::Tight).show(ui, |ui, _| {
+                button(ui, "dictate", "Dictate", CommandRef::new("tools.dictate"));
+                button(ui, "editor", "Editor", CommandRef::new("review.spelling"));
+                button(ui, "pen", "Handwriting", CommandRef::with_params("ui.dialog", json!({"name": "handwriting"})));
+            });
+            Button::command(CommandRef::with_params("ui.dialog", json!({"name": "assistant"})))
+                .icon(IconId::new("robot"))
+                .label(tl!("Assistant").to_string())
+                .tooltip(tl!("Open Assist and Gradespace Coach").to_string())
+                .arrangement(Arrangement::Stacked)
+                .show(ui);
+        });
+        return;
+    }
     row.group(ribbon_group("voice", "Voice", "dictate", None), |ui| {
         Button::command(CommandRef::new("tools.dictate"))
             .icon(IconId::new("dictate"))

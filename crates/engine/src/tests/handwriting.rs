@@ -129,12 +129,22 @@ fn headings_keep_the_handwriting() {
     s.run("styles.modify", &json!({"style": "Heading2", "chr": {"font": "JetBrains Mono"}})).unwrap();
     s.run("para.style", &json!({"style": "Heading2"})).unwrap();
     assert!(all_in(&s, "JetBrains Mono"), "{:?}", shown(&s));
-    // Any other font gives way to the heading's, as in Word.
+    // Any other font the person chose stays too, with the heading's size; Normal takes it off, as in Word.
     s.run("para.style", &json!({"style": "Normal"})).unwrap();
     s.run("select.all", &json!({})).unwrap();
     s.run("format.font", &json!({"name": "JetBrains Mono"})).unwrap();
+    let body = size(&s);
     s.run("para.style", &json!({"style": "Heading1"})).unwrap();
+    assert!(all_in(&s, "JetBrains Mono"), "{:?}", shown(&s));
+    assert!(size(&s) > body, "the heading's size");
+    s.run("para.style", &json!({"style": "Normal"})).unwrap();
     assert!(!shown(&s).iter().any(|f| f == "JetBrains Mono"), "{:?}", shown(&s));
+    // A font from a style of the person's own is one they chose.
+    s.run("styles.create", &json!({"name": "My letter", "fromSelection": false})).unwrap();
+    s.run("styles.modify", &json!({"style": "My letter", "chr": {"font": "JetBrains Mono"}})).unwrap();
+    s.run("para.style", &json!({"style": "My letter"})).unwrap();
+    s.run("para.style", &json!({"style": "Heading1"})).unwrap();
+    assert!(all_in(&s, "JetBrains Mono"), "{:?}", shown(&s));
 }
 
 #[test]

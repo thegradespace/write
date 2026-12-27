@@ -35,6 +35,8 @@ pub(crate) struct ChromeOpen {
     /// True while a ribbon context menu is held open so `ribbon_slot_version` advances each frame
     /// (keeping `MemoView` mounted with the same `Id` while bypassing replay so `HeldMenu.frame` stays fresh).
     pub(crate) ribbon_context_menu: bool,
+    /// The ribbon's width in this pass, in points: a narrow one folds the Home tab's last groups together.
+    pub(crate) ribbon_width: f32,
     /// Per-frame counter bumped in `paint_window` while [`ChromeOpen::ribbon_context_menu`] is true.
     pub(crate) ribbon_context_menu_tick: u64,
     /// Per-frame counter bumped in `paint_window` while keyboard focus sits outside the document canvas,

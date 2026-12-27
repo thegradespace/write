@@ -65,7 +65,7 @@ pub(crate) fn added(app: &WordApp) -> &[Kept] {
 fn name(k: Kept) -> &'static str {
     match k {
         Kept::Headers => tl!("Headers and footers"),
-        Kept::Notes => tl!("Footnotes and endnotes"),
+        Kept::Notes => tl!("Footnotes and endnotes (their words go at the end)"),
         Kept::Comments => tl!("Comments"),
         Kept::TrackedChanges => tl!("Tracked changes"),
         Kept::Pictures => tl!("Pictures and shapes"),

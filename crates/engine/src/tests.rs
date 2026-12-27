@@ -1442,6 +1442,26 @@ fn a_paragraph_style_resets_direct_formatting_on_half_the_paragraph_or_more() {
 }
 
 #[test]
+fn a_heading_after_a_page_break_leaves_the_text_before_it_alone() {
+    let style = |s: &Session, i: usize| para_style(s, i).unwrap_or_else(|| "Normal".into());
+    // Typed after the break, with the caret where typing left it.
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "The end of chapter one."}));
+    run(&mut s, "insert.pageBreak", json!({}));
+    run(&mut s, "text.insert", json!({"text": "Chapter 2"}));
+    run(&mut s, "para.heading1", json!({}));
+    assert_eq!((style(&s, 0).as_str(), style(&s, 1).as_str()), ("Normal", "Heading1"));
+    assert_eq!(s.doc.para_at(&Pos::body(1, 0)).unwrap().text, "Chapter 2");
+    assert_eq!(s.sel.focus, Pos::body(1, 9), "the caret stays after the heading");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc.para_at(&Pos::body(0, 0)).unwrap().text, "The end of chapter one.\u{c}Chapter 2", "one undo");
+    // The heading before the break: the text after it stays as it was.
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0], "off": 3}}));
+    run(&mut s, "para.heading1", json!({}));
+    assert_eq!((style(&s, 0).as_str(), style(&s, 1).as_str()), ("Heading1", "Normal"));
+}
+
+#[test]
 fn a_paragraph_style_on_part_of_a_paragraph_resets_only_the_selection() {
     // As in Word: with part of one paragraph selected, the selection loses its direct formatting
     // and nothing outside it changes, however much of the paragraph it covers. First the #5947
