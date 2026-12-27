@@ -33,9 +33,13 @@ pub(super) fn recovery(ui: &mut Ui, app: &mut WordApp) {
     }
     let busy = app.session.recovery_busy();
     for (at, doc) in documents.iter().enumerate() {
+        #[cfg(not(target_arch = "wasm32"))]
+        let when = crate::file_watch::kept_at(&doc.saved_at);
+        #[cfg(target_arch = "wasm32")]
+        let when = doc.saved_at.clone();
         let _ = Row::new().gap(Gap::Section).show(ui, |ui, _| {
             let _ = Text::new(doc.name.clone()).show(ui);
-            let _ = Text::new(doc.saved_at.clone()).show(ui);
+            let _ = Text::new(when.clone()).show(ui);
             if clicked(&Button::new(label("Restore")).id_salt(("restore", at)).enabled(!busy).show(ui)) {
                 let _ = app.run("file.recover", json!({"restore": doc.id}));
             }

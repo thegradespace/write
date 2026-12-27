@@ -4,7 +4,7 @@
 //!
 //! - macOS: the file gets the user-immutable flag (Finder's Locked, `chflags uchg`), so Finder,
 //!   and `rm` too, refuse to delete or rename it. Only a flag set here is ever cleared: a file
-//!   that was locked already when it was opened is left alone (its save fails, as before).
+//!   that was locked already when it was opened is left alone, and counts as read-only.
 //! - Windows: a handle is kept open without `FILE_SHARE_DELETE` or `FILE_SHARE_WRITE`, so
 //!   Explorer can't delete, rename or overwrite it while it is open.
 //! - Everywhere: an owner file is written beside the document, named and laid out as Word's
@@ -13,6 +13,8 @@
 //!   says is in use asks first (`file.open`'s `inUse`).
 //! - The file is looked at about once a second; one that disappears anyway (a network drive with
 //!   no flags, `rm` as root) marks its document unsaved, and [`Session::file_missing`] says so.
+//!   One another program has written (where no lock holds) is [`Session::file_changed`], and one
+//!   that can't be written to is [`Session::file_protected`]; Save asks before it touches either.
 //!
 //! Saves let go of the file first (safe save replaces it with a temporary file, which a locked or
 //! held file refuses) and take hold of the new file after. Every lock and owner file is noted in
@@ -159,6 +161,10 @@ struct Entry {
     watched: bool,
     /// The file has gone since.
     missing: bool,
+    /// The file itself can't be written to (its permissions, or a lock the person set).
+    protected: bool,
+    /// Another program wrote the file since it was read or saved here.
+    changed: bool,
 }
 
 /// What one run of the app holds, as its record lists it.
@@ -230,6 +236,8 @@ impl FileGuards {
                 Some(e) if e.suspended => {
                     resume(e);
                     changed = true;
+                    // The save may only have asked: the next tick looks at the file straight away.
+                    self.last_poll = None;
                 }
                 Some(_) => {}
                 None => {
@@ -257,8 +265,9 @@ impl FileGuards {
         }
     }
 
-    /// Looks at each watched file: the ids of the documents whose file has just gone.
-    fn poll(&mut self) -> Vec<u64> {
+    /// Looks at each watched file: the ids of the documents whose file has just gone. `stamps`
+    /// is how each open document's file looked when it was read or saved here.
+    fn poll(&mut self, stamps: &[(u64, Option<crate::io::FileStamp>)]) -> Vec<u64> {
         let mut gone = Vec::new();
         let mut changed = false;
         for (id, e) in &mut self.entries {
@@ -266,6 +275,13 @@ impl FileGuards {
                 continue;
             }
             let there = fs::metadata(&e.path).is_ok_and(|m| m.is_file());
+            if there {
+                e.protected = is_protected(e);
+                let stamp = stamps.iter().find(|(d, _)| d == id).and_then(|(_, stamp)| *stamp);
+                e.changed = stamp.is_some() && crate::io::file_stamp(&e.path) != stamp;
+            } else {
+                (e.protected, e.changed) = (false, false);
+            }
             if !there && !e.missing {
                 e.missing = true;
                 // Nothing is locked or held any more: the file it was is gone.
@@ -365,7 +381,10 @@ fn acquire(path: &Path, user: &str, opening: Option<Opening>) -> Entry {
         suspended: false,
         watched: fs::metadata(path).is_ok_and(|m| m.is_file()),
         missing: false,
+        protected: false,
+        changed: false,
     };
+    e.protected = e.watched && is_protected(&e);
     if e.read_only || !e.watched {
         return e;
     }
@@ -374,6 +393,21 @@ fn acquire(path: &Path, user: &str, opening: Option<Opening>) -> Entry {
     }
     hold(&mut e);
     e
+}
+
+/// Whether the file refuses writing for a reason of its own, not the lock set here.
+fn is_protected(e: &Entry) -> bool {
+    if e.locked { fs::metadata(&e.path).is_ok_and(|m| m.permissions().readonly()) } else { !can_write(&e.path) }
+}
+
+/// Whether the file at `path` may be written to: false when its permissions or a lock (Finder's
+/// Locked) refuse it. A safe save puts a new file in place of the old one, which such a file
+/// doesn't stop, so a save has to look. A file that isn't there refuses nothing.
+pub fn can_write(path: &Path) -> bool {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => !meta.permissions().readonly() && os::allows_writing(path),
+        _ => true,
+    }
 }
 
 /// Writes the owner file beside `path`, unless there is one already. A folder that refuses it
@@ -437,9 +471,11 @@ fn suspend(e: &mut Entry) {
 /// Takes hold again after a save: of the file the save left, now there again if it had gone.
 fn resume(e: &mut Entry) {
     e.suspended = false;
+    e.changed = false;
     if fs::metadata(&e.path).is_ok_and(|m| m.is_file()) {
         e.watched = true;
         e.missing = false;
+        e.protected = is_protected(e);
         hold(e);
     }
 }
@@ -485,6 +521,13 @@ mod os {
         set_flag(path, FileFlag::UF_IMMUTABLE, on)
     }
 
+    /// Whether the system lets this person write to the file (its owner, access list and lock).
+    /// Anything but a plain refusal counts as yes: the save itself then says what is wrong.
+    pub(super) fn allows_writing(path: &Path) -> bool {
+        use nix::errno::Errno;
+        !matches!(nix::unistd::access(path, nix::unistd::AccessFlags::W_OK), Err(Errno::EACCES | Errno::EPERM | Errno::EROFS))
+    }
+
     /// Hides the owner file in Finder, as Word's is.
     pub(super) fn hide(path: &Path) {
         let _ = set_flag(path, FileFlag::UF_HIDDEN, true);
@@ -505,6 +548,11 @@ mod os {
 
     pub(super) fn set_locked(_path: &Path, _on: bool) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// The permission bits, which [`super::can_write`] reads, are all that is looked at here.
+    pub(super) fn allows_writing(_path: &Path) -> bool {
+        true
     }
 
     /// Windows hides the owner file as it is made; elsewhere its `~$` name is all there is.
@@ -538,7 +586,7 @@ impl Session {
     pub(crate) fn guard_before_command(&mut self, id: &str, params: &serde_json::Value) {
         let Some(g) = &mut self.file_guards else { return };
         let mut targets: Vec<PathBuf> = Vec::new();
-        if matches!(id, "file.save" | "file.saveAs" | "file.rename" | "file.saveTemplate") {
+        if matches!(id, "file.save" | "file.saveAs" | "file.rename" | "file.saveTemplate" | "file.settleChange") {
             targets.extend(self.path.iter().cloned());
         }
         if id != "file.open"
@@ -575,12 +623,13 @@ impl Session {
         }
         self.sync_file_guards();
         let now = Instant::now();
+        let stamps = self.disk_stamps();
         let Some(g) = &mut self.file_guards else { return };
         if g.last_poll.is_some_and(|t| now.duration_since(t) < POLL) {
             return;
         }
         g.last_poll = Some(now);
-        for id in g.poll() {
+        for id in g.poll(&stamps) {
             if id == self.document_id() {
                 self.dirty = true;
             } else {
@@ -603,6 +652,22 @@ impl Session {
     /// writes to another file.
     pub fn file_read_only(&self) -> bool {
         self.guard_entry().is_some_and(|e| e.read_only)
+    }
+
+    /// Whether the active document's file can't be written to: its permissions, or a lock the
+    /// person set. Save asks for another file.
+    pub fn file_protected(&self) -> bool {
+        self.guard_entry().is_some_and(|e| e.protected)
+    }
+
+    /// Whether another program wrote the active document's file since it was read or saved here.
+    pub fn file_changed(&self) -> bool {
+        self.guard_entry().is_some_and(|e| e.changed)
+    }
+
+    /// When the active document's file was last written, by its own record.
+    pub fn file_modified(&self) -> Option<std::time::SystemTime> {
+        self.path.as_deref().and_then(crate::io::file_stamp).and_then(|stamp| stamp.modified())
     }
 
     /// Who another program's owner file beside `path` says has it open (see [`owner_of`]); an

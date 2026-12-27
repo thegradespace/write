@@ -315,6 +315,11 @@ impl WordApp {
         self.session.doc.core.title.hash(&mut h);
         self.session.dirty.hash(&mut h);
         self.session.path.hash(&mut h);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            crate::file_watch::state(self).map(|state| state as u8).hash(&mut h);
+            self.session.disk_stamp.and_then(|stamp| stamp.modified()).hash(&mut h);
+        }
         self.session.file_name.hash(&mut h);
         self.session.md_source.is_some().hash(&mut h);
         self.autosaves().hash(&mut h);

@@ -53,6 +53,8 @@ pub mod file_dialogs;
 mod file_watch;
 pub mod font_download;
 pub mod format_shape;
+#[cfg(not(target_arch = "wasm32"))]
+mod format_watch;
 pub mod i18n;
 pub mod icons;
 pub mod ink;
@@ -575,6 +577,14 @@ pub struct WordApp {
     /// between, such as an Undo, starts a new one).
     pub(crate) info_editing: Option<(&'static str, u64)>,
     recovery_seen: bool,
+    /// A document was opened or made before the copies a crash left were known: it stays in front.
+    recovery_keep_front: bool,
+    /// What each open document holds that its file can't.
+    #[cfg(not(target_arch = "wasm32"))]
+    format_watch: format_watch::Watches,
+    /// Save As answers waiting, by document, while the person is told what the format can't hold.
+    #[cfg(not(target_arch = "wasm32"))]
+    save_as_held: std::collections::HashMap<u64, (String, file_dialogs::AfterSave)>,
     /// Started on the Start screen with nothing to open (#1129): the id of the placeholder
     /// blank document the session holds until the user creates or opens one. While it is still
     /// the session's document, no document is open: the window shows no page and only the File

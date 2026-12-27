@@ -18,8 +18,12 @@
 //! `{"protectFiles": "/abs/dir"}` holds open documents' files as the desktop app does (record in
 //! that folder), and `{"removeFile": "/abs/file"}` deletes one from outside, to show the bar that
 //! says a document's file went.
+//! `{"writeFile": "/abs/file", "text": "…"}` writes one from outside, and `{"recovery": "/abs/dir"}`
+//! brings back the unsaved work kept in that folder. `{"click": "label"}` presses the button with that
+//! label, and `{"saveAs": "/abs/file"}` answers Save As with that file.
 
 use craft::automation::control::{ControlChannel, ControlRequest};
+use egui_kittest::kittest::Queryable as _;
 use wordcraft_engine::Session;
 use wordcraft_ui_egui::{Services, WordApp};
 
@@ -98,24 +102,8 @@ fn main() {
                 }
                 Err(e) => eprintln!("render failed: {e}"),
             }
-        } else if let Some(dir) = l.get("protectFiles").and_then(|v| v.as_str()) {
-            // Holds open documents' files as the desktop app does, with the record in `dir`.
-            if let Err(e) = harness.state_mut().session.enable_file_protection(std::path::Path::new(dir)) {
-                eprintln!("protectFiles: {e}");
-            }
-        } else if let Some(p) = l.get("removeFile").and_then(|v| v.as_str()) {
-            // Deletes a file from outside the app (clearing a lock first), as a drive with no
-            // flags would let happen, then gives the app a few seconds to notice.
-            #[cfg(target_os = "macos")]
-            let _ = std::process::Command::new("/usr/bin/chflags").arg("nouchg").arg(p).status();
-            if let Err(e) = std::fs::remove_file(p) {
-                eprintln!("removeFile {p}: {e}");
-            }
-            let end = std::time::Instant::now() + std::time::Duration::from_millis(2500);
-            while std::time::Instant::now() < end {
-                step(&mut harness);
-                std::thread::sleep(std::time::Duration::from_millis(16));
-            }
+        } else if file_step(&mut harness, &l) {
+            // Done there.
         } else if l.get("assistantSamples").is_some() {
             // Sample answers in the Assistant pane; nothing is sent and no keychain is read.
             wordcraft_ui_egui::assistant::show_samples(harness.state_mut());
@@ -146,6 +134,64 @@ fn main() {
             step_n(&mut harness, 2);
         }
     }
+}
+
+/// The steps that stand in for the desktop app's files, or press a button: whether `l` was one.
+fn file_step(harness: &mut egui_kittest::Harness<'_, WordApp>, l: &serde_json::Value) -> bool {
+    if let Some(dir) = l.get("protectFiles").and_then(|v| v.as_str()) {
+        // Holds open documents' files as the desktop app does, with the record in `dir`.
+        if let Err(e) = harness.state_mut().session.enable_file_protection(std::path::Path::new(dir)) {
+            eprintln!("protectFiles: {e}");
+        }
+    } else if let Some(dir) = l.get("recovery").and_then(|v| v.as_str()) {
+        // Keeps and brings back unsaved work in `dir`, as the desktop app does at start.
+        if let Err(e) = harness.state_mut().session.enable_recovery(std::path::PathBuf::from(dir), std::sync::Arc::new(|| {})) {
+            eprintln!("recovery: {e}");
+        }
+        for _ in 0..60 {
+            step(harness);
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+    } else if let Some(p) = l.get("writeFile").and_then(|v| v.as_str()) {
+        // Another program saves the file while it is open here.
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("/usr/bin/chflags").arg("nouchg").arg(p).status();
+        if let Err(e) = std::fs::write(p, l.get("text").and_then(|v| v.as_str()).unwrap_or_default()) {
+            eprintln!("writeFile {p}: {e}");
+        }
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(2500);
+        while std::time::Instant::now() < end {
+            step(harness);
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+    } else if let Some(p) = l.get("removeFile").and_then(|v| v.as_str()) {
+        // Deletes a file from outside the app (clearing a lock first), as a drive with no
+        // flags would let happen, then gives the app a few seconds to notice.
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("/usr/bin/chflags").arg("nouchg").arg(p).status();
+        if let Err(e) = std::fs::remove_file(p) {
+            eprintln!("removeFile {p}: {e}");
+        }
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(2500);
+        while std::time::Instant::now() < end {
+            step(harness);
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+    } else if let Some(label) = l.get("click").and_then(|v| v.as_str()) {
+        match harness.query_by_label(label) {
+            Some(node) => node.click(),
+            None => eprintln!("click: nothing is labelled {label}"),
+        }
+        step_n(harness, 6);
+    } else if let Some(p) = l.get("saveAs").and_then(|v| v.as_str()) {
+        if let Err(e) = harness.state_mut().save_as_picked(p.to_string()) {
+            eprintln!("saveAs {p}: {e}");
+        }
+        step_n(harness, 6);
+    } else {
+        return false;
+    }
+    true
 }
 
 /// Hands the app's frame input to the runtime and advances one UI frame.

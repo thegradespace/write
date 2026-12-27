@@ -13,6 +13,7 @@ pub(crate) mod doc_state;
 pub mod file_access;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod file_guard;
+pub mod format_loss;
 pub(crate) mod ime;
 pub mod io;
 mod io_ext;

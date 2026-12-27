@@ -1,5 +1,6 @@
 //! File tab (Backstage): Home/New, Open, Info, Save As, Print, Export, Close, Options, About.
 
+mod help;
 mod home;
 mod new_page;
 mod pages;
@@ -154,7 +155,6 @@ fn activated<K, E>(events: Vec<CollectionEvent<K, E>>) -> Vec<K> {
 struct MenuChoice {
     page: RefCell<Option<&'static str>>,
     back: Cell<bool>,
-    about: Cell<bool>,
     discord: Cell<bool>,
 }
 
@@ -229,9 +229,6 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
     if let Some(id) = choice.page.take() {
         go_to_page(app, id);
     }
-    if choice.about.get() {
-        let _ = crate::dialogs::open(app, "about", &json!({}));
-    }
     if choice.discord.get() {
         let _ = app.run("ui.discord", json!({}));
     }
@@ -255,6 +252,7 @@ fn page_body(ui: &mut Ui, app: &mut WordApp, page: &str) {
         "saveAs" => pages::save_as(ui, app),
         "info" => pages::info(ui, app),
         "recover" => pages::recovery(ui, app),
+        "help" => help::show(ui, app),
         "print" | "export" => pages::export(ui, app),
         "options" => crate::options::page(app, ui),
         _ => home::home(ui, app),
@@ -297,7 +295,7 @@ pub(crate) fn go_to_page(app: &mut WordApp, id: &str) {
 
 /// The Backstage pages that work while no document is open (#1129).
 fn works_without_document(page: &str) -> bool {
-    matches!(page, "home" | "new" | "open" | "options")
+    matches!(page, "home" | "new" | "open" | "options" | "help")
 }
 
 /// The built-in templates in gallery order: display label and the `file.new` template id.

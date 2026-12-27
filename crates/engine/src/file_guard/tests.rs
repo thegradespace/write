@@ -199,7 +199,7 @@ fn a_lock_the_person_set_is_left_alone() {
     assert!(locked(&path));
     run(&mut s, "text.insert", json!({"text": "x"}));
     // The save is refused, as it was before: the file is locked.
-    assert!(s.run("file.save", &json!({})).is_err());
+    assert_eq!(run(&mut s, "file.save", json!({}))["readOnly"], true, "it counts as read-only: save asks for another file");
     assert!(locked(&path), "a failed save leaves the person's lock");
     run(&mut s, "file.closeDocument", json!({"force": true}));
     assert!(locked(&path), "closing leaves the person's lock");
@@ -375,4 +375,155 @@ fn a_template_saved_over_its_own_file_is_let_go_of_and_held_again() {
     run(&mut s, "file.saveTemplate", json!({"path": path.to_string_lossy()}));
     assert_eq!(locked(&path), LOCKS, "held again after the template is written over it");
     assert!(owner(&path).exists());
+}
+
+/// Another program writes the file while it is open here: the lock is cleared first, as on a
+/// drive that keeps none.
+fn write_outside(path: &Path, text: &str) {
+    let _ = os::set_locked(path, false);
+    fs::write(path, text).unwrap();
+}
+
+fn look_again(s: &mut Session) {
+    s.file_guards.as_mut().unwrap().last_poll = None;
+    s.file_guard_tick();
+}
+
+fn type_text(s: &mut Session, text: &str) {
+    run(s, "text.insert", json!({"text": text}));
+}
+
+#[test]
+fn a_save_over_a_file_changed_elsewhere_asks_and_writes_nothing() {
+    let d = Scratch::new();
+    let path = d.doc("Trip letter.txt");
+    fs::write(&path, "First").unwrap();
+    let mut s = d.session("Alex");
+    open(&mut s, &path);
+    look_again(&mut s);
+    assert!(!s.file_changed());
+    type_text(&mut s, "Mine ");
+    write_outside(&path, "Theirs, longer");
+    // Even before the change has been noticed, the save itself looks.
+    let r = run(&mut s, "file.save", json!({}));
+    assert_eq!((r["saved"].as_bool(), r["changed"].as_bool()), (Some(false), Some(true)));
+    assert!(s.ui_requests.iter().any(|q| q["open"] == "fileChanged"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Theirs, longer");
+    assert!(s.dirty);
+    look_again(&mut s);
+    assert!(s.file_changed() && s.file_modified().is_some());
+    // AutoSave writes nothing either.
+    assert!(s.run("file.save", &json!({"ifUnchanged": true})).is_err());
+
+    let r = run(&mut s, "file.settleChange", json!({"keep": "mine"}));
+    assert_eq!(r["saved"], true);
+    assert!(fs::read_to_string(&path).unwrap().contains("Mine First"));
+    assert!(!s.file_changed());
+    look_again(&mut s);
+    assert!(!s.file_changed() && !s.dirty);
+    assert_eq!(run(&mut s, "file.save", json!({}))["saved"], true, "the next save has nothing to ask");
+}
+
+#[test]
+fn keeping_both_saves_beside_the_changed_file_under_a_free_name() {
+    let d = Scratch::new();
+    let path = d.doc("Trip letter.txt");
+    fs::write(&path, "First").unwrap();
+    fs::write(d.doc("Trip letter (my version).txt"), "Older copy").unwrap();
+    let mut s = d.session("Alex");
+    open(&mut s, &path);
+    type_text(&mut s, "Mine ");
+    write_outside(&path, "Theirs, longer");
+    let r = run(&mut s, "file.settleChange", json!({"keep": "both"}));
+    let copy = d.doc("Trip letter (my version) 2.txt");
+    assert_eq!(r["path"].as_str().map(PathBuf::from), Some(copy.clone()));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Theirs, longer");
+    assert_eq!(fs::read_to_string(d.doc("Trip letter (my version).txt")).unwrap(), "Older copy");
+    assert!(fs::read_to_string(&copy).unwrap().contains("Mine First"));
+}
+
+#[test]
+fn opening_their_version_keeps_my_unsaved_changes_open() {
+    let d = Scratch::new();
+    let path = d.doc("Trip letter.txt");
+    fs::write(&path, "First").unwrap();
+    let mut s = d.session("Alex");
+    open(&mut s, &path);
+    let mine = s.document_id();
+    type_text(&mut s, "Mine ");
+    write_outside(&path, "Theirs, longer");
+    let r = run(&mut s, "file.settleChange", json!({"keep": "theirs"}));
+    assert_eq!(r["mine"], "Trip letter (my version)");
+    assert_eq!(s.path.as_deref(), Some(path.as_path()));
+    assert!(s.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("Theirs, longer") && !s.dirty);
+    look_again(&mut s);
+    assert!(!s.file_changed());
+    s.activate(mine).unwrap();
+    assert!(s.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("Mine First") && s.dirty);
+    assert_eq!((s.path.clone(), s.file_name.as_deref()), (None, Some("Trip letter (my version)")));
+
+    // With nothing unsaved, the file is read again in place.
+    drop(s);
+    let mut s = d.session("Alex");
+    open(&mut s, &path);
+    write_outside(&path, "Newer still, and longer");
+    let r = run(&mut s, "file.settleChange", json!({"keep": "theirs"}));
+    assert!(r["mine"].is_null());
+    assert_eq!(s.documents().len(), 1);
+    assert!(s.doc.plain_text(wordcraft_doc::StoryRef::Body).contains("Newer still"));
+}
+
+#[test]
+fn their_version_that_cannot_be_read_leaves_the_document_as_it_was() {
+    let d = Scratch::new();
+    let path = d.doc("Trip letter.docx");
+    let mut s = d.session("Alex");
+    type_text(&mut s, "Mine");
+    run(&mut s, "file.save", json!({"path": path.to_string_lossy()}));
+    type_text(&mut s, " and more");
+    write_outside(&path, "not a Word file");
+    assert!(s.run("file.settleChange", &json!({"keep": "theirs"})).is_err());
+    assert_eq!(s.path.as_deref(), Some(path.as_path()));
+    assert!(s.dirty && s.documents().len() == 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_file_is_known_when_opened_and_never_written_to() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Scratch::new();
+    let path = d.doc("Policy.txt");
+    fs::write(&path, "Policy").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let mut s = d.session("Alex");
+    open(&mut s, &path);
+    assert!(s.file_protected());
+    type_text(&mut s, "Mine ");
+    let r = run(&mut s, "file.save", json!({}));
+    assert_eq!((r["saved"].as_bool(), r["readOnly"].as_bool()), (Some(false), Some(true)));
+    assert!(s.ui_requests.iter().any(|q| q["open"] == "fileProtected"));
+    assert!(s.run("file.save", &json!({"ifUnchanged": true})).is_err(), "AutoSave writes nothing");
+    assert!(s.run("file.save", &json!({"path": path.to_string_lossy(), "copy": true})).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Policy");
+    look_again(&mut s);
+    assert!(s.file_protected(), "still so while it is held here");
+
+    run(&mut s, "file.saveAs", json!({"path": d.doc("Policy copy.txt").to_string_lossy()}));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Policy");
+
+    // Opened again once it may be written to, it is an ordinary file.
+    drop(s);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let mut s = d.session("Alex");
+    open(&mut s, &path);
+    assert!(!s.file_protected());
+
+    // With nothing held (the command line), a read-only file is refused too.
+    drop(s);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    open(&mut s, &path);
+    let e = s.run("file.save", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("read-only"), "{e}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Policy");
 }

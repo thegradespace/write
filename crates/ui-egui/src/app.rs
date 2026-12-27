@@ -154,6 +154,11 @@ impl WordApp {
             #[cfg(test)]
             handwriting_in_font_box: false,
             recovery_seen: false,
+            recovery_keep_front: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            format_watch: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            save_as_held: Default::default(),
             no_document: None,
             parked: Default::default(),
             windows: windows::Windows::new(shown_document),
@@ -419,7 +424,9 @@ impl WordApp {
         }
         if !self.recovery_seen && self.session.recovery_ready() {
             self.recovery_seen = true;
-            if !self.session.recovery_documents().is_empty() && !self.session.dirty {
+            // Work a crash left unsaved opens by itself; copies that don't are offered on their page.
+            let asked = self.recovery_keep_front;
+            if self.session.reopen_after_crash(asked) == 0 && !asked && !self.session.recovery_documents().is_empty() && !self.session.dirty {
                 self.ui.backstage = true;
                 self.ui.backstage_page = "recover".into();
             }

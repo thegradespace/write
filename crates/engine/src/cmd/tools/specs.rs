@@ -120,7 +120,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"save"?: label, "restore"?: index}"#)
         .pure(),
         CommandSpec::new("file.recover", "Recover Unsaved Documents", "File › Info", |s, v| s.recover(v))
-        .params(r#"{"restore"?: recoveryId, "discard"?: recoveryId, "refresh"?: true}; desktop only; returns {enabled,busy,documents,error}; restore loads asynchronously without a file path"#)
+        .params(r#"{"restore"?: recoveryId, "discard"?: recoveryId, "refresh"?: true, "goBack"?: true}; desktop only; returns {enabled,busy,documents,error}; restore loads asynchronously, unsaved; goBack drops the work brought back in this document and reads its saved file again"#)
         .pure(),
         CommandSpec::new("file.newFromTemplate", "New from Template", "File › New", crate::cmd::file::new_from_template)
             .params(

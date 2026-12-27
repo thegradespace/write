@@ -28,6 +28,10 @@ pub const COPYRIGHT: &str =
     "MIT OR Apache-2.0. Copyright (c) 2026 ArtCraft Team and the WordCraft contributors. Gradespace changes copyright (c) 2026 Gradespace Ltd.";
 /// The fork's source.
 pub const SOURCE_URL: &str = "https://github.com/thegradespace/write";
+/// Where each version's changes are listed.
+pub const RELEASES_URL: &str = "https://github.com/thegradespace/write/releases";
+/// Where people write for help.
+pub const SUPPORT_EMAIL: &str = "support@thegradespace.com";
 /// Upstream's source.
 pub const ISSUES_URL: &str = "https://github.com/thegradespace/write/issues";
 pub const UPSTREAM_URL: &str = "https://github.com/storytold/wordcraft";

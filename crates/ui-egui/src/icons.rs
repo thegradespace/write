@@ -336,6 +336,7 @@ static WORDCRAFT_ICONS_TABLE: &[(&str, &[u8])] = &[
     ("user", include_bytes!("../icons/user.svg")),
     ("vertical", include_bytes!("../icons/vertical.svg")),
     ("video", include_bytes!("../icons/video.svg")),
+    ("wordcraft.warning", include_bytes!("../icons/warning.svg")),
     ("watermark", include_bytes!("../icons/watermark.svg")),
     ("webLayout", include_bytes!("../icons/webLayout.svg")),
     ("wordArt", include_bytes!("../icons/wordArt.svg")),
@@ -387,6 +388,7 @@ const OWN_OVER_CATALOG: &[(&str, &str)] = &[
     ("sort", "wordcraft.sort"),
     ("split", "wordcraft.split"),
     ("undo", "wordcraft.undo"),
+    ("warning", "wordcraft.warning"),
 ];
 
 /// The icon WordCraft draws for `name`: its own drawing where the framework's catalog has the

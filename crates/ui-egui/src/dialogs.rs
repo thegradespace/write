@@ -12,6 +12,8 @@ mod bookmarks;
 pub(crate) mod chrome;
 mod customize_keyboard;
 mod enclose;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod file_state;
 mod find;
 mod find_replace;
 mod font;

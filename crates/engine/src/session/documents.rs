@@ -548,6 +548,7 @@ impl Session {
             rev: self.rev,
             doc: &self.doc,
             path: self.path.as_deref(),
+            stamp: self.disk_stamp,
             slot: &mut self.recovery_slot,
         };
         std::iter::once(active).chain(self.others.iter_mut().map(|d| crate::recovery::DocRecovery {
@@ -556,6 +557,7 @@ impl Session {
             rev: d.rev,
             doc: &d.doc,
             path: d.path.as_deref(),
+            stamp: d.disk_stamp,
             slot: &mut d.recovery_slot,
         }))
     }
@@ -717,6 +719,12 @@ impl Session {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn open_files(&self) -> Vec<(u64, Option<PathBuf>)> {
         std::iter::once((self.document_id, self.path.clone())).chain(self.others.iter().map(|d| (d.document_id, d.path.clone()))).collect()
+    }
+
+    /// How each open document's file looked when it was read or last saved here, by id.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn disk_stamps(&self) -> Vec<(u64, Option<crate::io::FileStamp>)> {
+        std::iter::once((self.document_id, self.disk_stamp)).chain(self.others.iter().map(|d| (d.document_id, d.disk_stamp))).collect()
     }
 
     /// Marks open document `id`, not the active one, as having unsaved changes.

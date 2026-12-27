@@ -9,6 +9,12 @@ pub struct RecoveryInfo {
     pub id: String,
     pub name: String,
     pub saved_at: String,
+    /// The file the document came from or was last saved to; copies older versions wrote don't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// How that file looked when it was read or saved here, to tell whether it changed since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<crate::io::FileStamp>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -17,6 +23,16 @@ mod desktop;
 use desktop::{Applied, Request};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use desktop::{DocRecovery, Recovery, Slot};
+
+/// How many copies are opened by themselves at start; the rest stay listed.
+#[cfg(not(target_arch = "wasm32"))]
+const REOPEN_MOST: usize = 10;
+
+/// Whether a copy made at `saved_at` is from the last two weeks: an older one was seen and left.
+#[cfg(not(target_arch = "wasm32"))]
+fn recent(saved_at: &str) -> bool {
+    chrono::DateTime::parse_from_rfc3339(saved_at).is_ok_and(|at| chrono::Utc::now().signed_duration_since(at).num_days() < 14)
+}
 
 impl Session {
     /// The desktop host supplies the profile folder and a thread-safe wakeup.
@@ -69,6 +85,7 @@ impl Session {
                 self.apply_recovery(&mut r, e);
             }
             self.open_held_restore(&mut r);
+            self.reopen_next(&mut r);
             if let Err(e) = r.tick(self.recovery_docs(), std::time::Instant::now()) {
                 r.error = Some(e);
             }
@@ -102,14 +119,16 @@ impl Session {
     fn open_held_restore(&mut self, r: &mut Recovery) {
         let Some((_, request)) = &r.held else { return };
         let request = *request;
-        if request.replace && self.is_open(request.document) && request.document != self.document_id() {
+        if request.replace && !request.reopening && self.is_open(request.document) && request.document != self.document_id() {
             return;
         }
         let Some((snapshot, _)) = r.held.take() else { return };
-        let id = snapshot.info.id.clone();
-        if !request.replace {
+        let info = snapshot.info;
+        let front = self.document_id();
+        let replace = request.replace && request.document == self.document_id() && request.revision == self.rev() && self.password.is_none();
+        if !request.replace || (request.reopening && !replace) {
             self.add_document(snapshot.document);
-        } else if request.document == self.document_id() && request.revision == self.rev() && self.password.is_none() {
+        } else if replace {
             self.set_document(snapshot.document);
             self.path = None;
         } else {
@@ -117,7 +136,61 @@ impl Session {
             return;
         }
         self.dirty = true;
-        self.recovery_slot.adopt(id, self.rev());
+        // It is still that file, so Save goes there, after the same check as any other save. One
+        // that has gone, or is open here already, only lends its name.
+        if let Some(path) = info.path.as_ref().map(std::path::PathBuf::from) {
+            if crate::io::file_stamp(&path).is_some() && self.find_open(&path).is_none() {
+                self.path = Some(path);
+                self.disk_stamp = info.stamp;
+            } else {
+                self.file_name = path.file_stem().map(|n| n.to_string_lossy().to_string());
+            }
+        }
+        self.recovery_slot.adopt(info.id.clone(), self.rev());
+        self.recovery_slot.recovered = Some(info);
+        // The document in front stays there: one the person opened, or the newest brought back.
+        if request.reopening && !replace && r.reopened_first {
+            let _ = self.switch_document(front);
+        }
+        r.reopened_first |= request.reopening;
+    }
+    /// Opens again the work an earlier run left unsaved, each document beside the others, as
+    /// [`Session::recovery_tick`] reads them. For a desktop host to call once at start, when the
+    /// store is ready. Returns how many it will open: none when the last start was still opening
+    /// them as it ended, in case one of them is why; they stay listed for the person to choose.
+    /// `keep_front`: the document shown was asked for, and stays in front.
+    pub fn reopen_after_crash(&mut self, keep_front: bool) -> usize {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let keep_front = keep_front || !self.is_untouched_blank();
+            let ids: Vec<String> = self.recovery_documents().into_iter().filter(|d| recent(&d.saved_at)).take(REOPEN_MOST).map(|d| d.id).collect();
+            if let Some(r) = &mut self.recovery {
+                r.reopened_first = keep_front;
+                return if ids.is_empty() { 0 } else { r.reopen(ids) };
+            }
+        }
+        let _ = keep_front;
+        0
+    }
+    /// The next of the copies [`Session::reopen_after_crash`] is opening. It takes the place of
+    /// an untouched blank document, or of its own file opened again with nothing changed in it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn reopen_next(&mut self, r: &mut Recovery) {
+        let Some(info) = r.next_to_reopen() else { return };
+        let its_file = !self.dirty
+            && info.path.as_ref().is_some_and(|p| self.path.is_some() && self.find_open(std::path::Path::new(p)) == Some(self.document_id()));
+        let replace = (self.is_untouched_blank() || its_file) && self.password.is_none();
+        let request = Request { document: self.document_id(), revision: self.rev(), replace, reopening: true };
+        if let Err(e) = r.restore(&info.id, request) {
+            log::warn!("recovery: {}: {e}", info.id);
+        }
+    }
+    /// What the active document was brought back from, until it is saved.
+    pub fn recovered(&self) -> Option<&RecoveryInfo> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.recovery_slot.recovered.as_ref().filter(|_| self.dirty);
+        #[cfg(target_arch = "wasm32")]
+        None
     }
     pub fn recovery_wait(&self) -> Option<std::time::Duration> {
         #[cfg(not(target_arch = "wasm32"))]
@@ -139,6 +212,7 @@ impl Session {
             if let Some(e) = r.receive(true) {
                 self.apply_recovery(&mut r, e);
             }
+            r.reopening_done();
             let mut discards: Vec<(String, Option<u64>)> = r.take_closed().into_iter().map(|id| (id, None)).collect();
             discards.extend(self.recovery_docs().filter(|d| !d.wants_copy).filter_map(|d| d.slot.id.clone().map(|id| (id, Some(d.id)))));
             for (id, document) in discards {
@@ -162,6 +236,7 @@ impl Session {
         {
             r.close(id);
             self.recovery_slot.revision = Some(self.rev());
+            self.recovery_slot.recovered = None;
         }
     }
     /// Only an explicit protect/save action waits for the worker and removes plaintext copies.
@@ -192,6 +267,12 @@ impl Session {
         Ok(())
     }
     pub(crate) fn recover(&mut self, v: &Value) -> CmdResult {
+        if v.get("goBack").and_then(Value::as_bool) == Some(true) {
+            #[cfg(not(target_arch = "wasm32"))]
+            return crate::cmd::file::go_back_to_saved(self);
+            #[cfg(target_arch = "wasm32")]
+            return Err(CmdError::Disabled("local recovery is available on desktop only".into()));
+        }
         let restore = v.get("restore");
         let discard = v.get("discard");
         if restore.is_some() && discard.is_some() {
@@ -200,8 +281,12 @@ impl Session {
         if restore.is_some() || discard.is_some() || v.get("refresh").is_some() {
             #[cfg(not(target_arch = "wasm32"))]
             {
-                let request =
-                    Request { document: self.document_id(), revision: self.rev(), replace: self.is_untouched_blank() && self.password.is_none() };
+                let request = Request {
+                    document: self.document_id(),
+                    revision: self.rev(),
+                    replace: self.is_untouched_blank() && self.password.is_none(),
+                    reopening: false,
+                };
                 // Only listed copies: never one an open document keeps.
                 let listed = self.recovery_documents();
                 let known = |id: Option<&str>, what: &str| -> Result<String, CmdError> {

@@ -198,6 +198,11 @@ impl WordApp {
             read_aloud_error: _,
             saves_in_flight: _,
             recovery_seen: _,
+            recovery_keep_front: _,
+            #[cfg(not(target_arch = "wasm32"))]
+                format_watch: _,
+            #[cfg(not(target_arch = "wasm32"))]
+                save_as_held: _,
             no_document: _,
             windows: _,
             print_document: _,

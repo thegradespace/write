@@ -412,6 +412,14 @@ impl WordApp {
         Ok(json!({"added": added, "failed": failed, "skipped": skipped}))
     }
 
+    /// Save As with `path` as the picked file, for the picture tool (`examples/ui_shot.rs`), which
+    /// has no system dialog to answer.
+    #[doc(hidden)]
+    pub fn save_as_picked(&mut self, path: String) -> Result<Value, String> {
+        let document = self.session.document_id();
+        self.finish_pick(AfterPick::SaveAs { after: AfterSave::Nothing, document }, Some(path))
+    }
+
     /// Do what the dialog was for with the picked path (`None`: the user cancelled).
     pub(crate) fn finish_pick(&mut self, after: AfterPick, picked: Option<String>) -> Result<Value, String> {
         match after {
@@ -521,41 +529,55 @@ impl WordApp {
                     }
                     self.show_document(document)?;
                 }
-                // The save's error, kept for the Save Changes prompt to explain (#1445). A plain
-                // Save As (Backstage's Browse…, AutoSave) has no prompt to carry it to, so a
-                // failed write would otherwise leave the Save As page with nothing to say why,
-                // since its own render loop skips the status bar while Backstage is open.
-                // `fail_save_as` reaches both.
-                let result = picked.map(|path| self.run("file.save", json!({"path": path})));
-                let saved = matches!(&result, Some(Ok(v)) if v.get("saved").and_then(Value::as_bool) == Some(true) || v.get("downloaded").is_some());
-                if saved {
-                    self.ui.backstage = false;
-                    if let Some(ctx) = self.ctx.clone() {
-                        self.canvas.focus_page(&ctx);
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(path) = &picked {
+                    let lost = wordcraft_engine::format_loss::lost(&self.session.doc, path);
+                    if !lost.is_empty() {
+                        crate::dialogs::file_state::open_format(self, path.clone(), after, &lost);
+                        return Ok(json!({"pending": "formatLoss"}));
                     }
-                    self.clear_save_as_error();
                 }
-                match after {
-                    AfterSave::Nothing => {
-                        if let Some(Err(error)) = &result {
-                            self.fail_save_as(error);
-                        }
-                        Ok(json!({"saved": saved}))
-                    }
-                    AfterSave::AutoSave => {
-                        if saved {
-                            self.autosave_choice = None;
-                            self.autosave = true;
-                            self.session.autosave = true;
-                        } else if let Some(Err(error)) = &result {
-                            self.fail_save_as(error);
-                        }
-                        Ok(json!({"saved": saved}))
-                    }
-                    // PLAN(shell-w8): sh.A7 continue_after_save
-                    AfterSave::Closing => self.continue_after_save(result, saved),
-                }
+                self.write_save_as(picked, after)
             }
+        }
+    }
+
+    /// Saves the shown document at `picked`, the answer to Save As (`None`: cancelled), then goes
+    /// on as `after` says.
+    pub(crate) fn write_save_as(&mut self, picked: Option<String>, after: AfterSave) -> Result<Value, String> {
+        // The save's error, kept for the Save Changes prompt to explain (#1445). A plain
+        // Save As (Backstage's Browse…, AutoSave) has no prompt to carry it to, so a
+        // failed write would otherwise leave the Save As page with nothing to say why,
+        // since its own render loop skips the status bar while Backstage is open.
+        // `fail_save_as` reaches both.
+        let result = picked.map(|path| self.run("file.save", json!({"path": path})));
+        let saved = matches!(&result, Some(Ok(v)) if v.get("saved").and_then(Value::as_bool) == Some(true) || v.get("downloaded").is_some());
+        if saved {
+            self.ui.backstage = false;
+            if let Some(ctx) = self.ctx.clone() {
+                self.canvas.focus_page(&ctx);
+            }
+            self.clear_save_as_error();
+        }
+        match after {
+            AfterSave::Nothing => {
+                if let Some(Err(error)) = &result {
+                    self.fail_save_as(error);
+                }
+                Ok(json!({"saved": saved}))
+            }
+            AfterSave::AutoSave => {
+                if saved {
+                    self.autosave_choice = None;
+                    self.autosave = true;
+                    self.session.autosave = true;
+                } else if let Some(Err(error)) = &result {
+                    self.fail_save_as(error);
+                }
+                Ok(json!({"saved": saved}))
+            }
+            // PLAN(shell-w8): sh.A7 continue_after_save
+            AfterSave::Closing => self.continue_after_save(result, saved),
         }
     }
 

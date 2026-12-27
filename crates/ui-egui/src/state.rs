@@ -20,6 +20,10 @@ pub enum AutoSaveBlock {
     Unsaved,
     /// A file in a format that can't keep everything (Markdown, plain text, HTML…), by file name.
     Format { name: String },
+    /// A file that can't be written to.
+    ReadOnly,
+    /// A file another program changed while it was open here: paused until the person chooses.
+    ChangedElsewhere,
     /// A file that was opened but not yet saved in this session; the switch shows off and lifts it.
     NotSavedHere,
 }
@@ -36,6 +40,8 @@ impl AutoSaveBlock {
                 tl!("AutoSave only keeps .docx, .odt and .rtf files; {name} can't keep all formatting. Save as .docx to turn on AutoSave."),
                 &[("name", name)],
             ),
+            AutoSaveBlock::ReadOnly => tl!("This file is read-only. Save a copy to turn on AutoSave.").to_string(),
+            AutoSaveBlock::ChangedElsewhere => tl!("AutoSave is paused: this file changed somewhere else. Choose which version to keep.").to_string(),
             AutoSaveBlock::NotSavedHere => {
                 tl!("Save the document to turn on AutoSave (a file you have only opened isn't rewritten until you save it)").to_string()
             }
@@ -44,7 +50,7 @@ impl AutoSaveBlock {
 
     /// Whether Save As can lift the block (everywhere but the browser).
     pub fn save_as_helps(&self) -> bool {
-        !matches!(self, AutoSaveBlock::Browser)
+        !matches!(self, AutoSaveBlock::Browser | AutoSaveBlock::ChangedElsewhere)
     }
 }
 

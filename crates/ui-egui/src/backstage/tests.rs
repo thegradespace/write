@@ -821,7 +821,7 @@ fn print_preview_fills_the_page_beside_the_settings() {
 #[test]
 fn about_stays_at_the_bottom_of_a_side_menu_that_fits() {
     let h = file_page(new_app(), "home");
-    let about = h.get_by_label("About").rect();
+    let about = h.get_by_label("Help and privacy").rect();
     let options = h.get_by_label("Options").rect();
     assert!(about.min.y >= options.max.y, "About is below Options: {about:?} {options:?}");
     assert!(about.max.y <= 900.0, "About is inside the window: {about:?}");
@@ -844,7 +844,7 @@ fn about_stays_at_the_bottom_of_a_side_menu_that_fits() {
 fn the_side_menu_rows_are_production_s_rail_rows() {
     let h = file_page(new_app(), "home");
     let (info, recover) = (h.get_by_label("Info").rect(), h.get_by_label("Recover").rect());
-    let about = h.get_by_label("About").rect();
+    let about = h.get_by_label("Help and privacy").rect();
     // The least width holds in the row beside the page: before, the row gave the menu only its widest name (~123 pt).
     assert!((190.0..=260.0).contains(&info.width()), "the menu is production's 200 pt rail: {info:?}");
     assert!((34.0..=44.0).contains(&info.height()), "a page row is a rail row: {info:?}");

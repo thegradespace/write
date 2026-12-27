@@ -882,7 +882,7 @@ pub fn package_title(path: &std::path::Path, max_file: u64, max_part: u64) -> Op
 /// saved the file with the file's stamp now before AutoSave writes over it (#7069). A writer
 /// that keeps both (same size, and the modified time set back) goes unseen: the check reads no
 /// content, so AutoSave costs no read of the file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileStamp {
     len: u64,
     modified: Option<std::time::SystemTime>,
@@ -894,7 +894,22 @@ pub fn file_stamp(path: &std::path::Path) -> Option<FileStamp> {
     std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file).map(|meta| FileStamp::of(&meta))
 }
 
+/// A path beside `path`, called `stem` with its extension, or `stem 2`, `stem 3`… when taken
+/// (by anything, even a link that leads nowhere).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn free_name(path: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
+    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (1..1000)
+        .map(|n| path.with_file_name(if n == 1 { format!("{stem}{ext}") } else { format!("{stem} {n}{ext}") }))
+        .find(|p| std::fs::symlink_metadata(p).is_err())
+}
+
 impl FileStamp {
+    /// When the file was last written, where the file system says.
+    pub fn modified(&self) -> Option<std::time::SystemTime> {
+        self.modified
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn of(meta: &std::fs::Metadata) -> FileStamp {
         FileStamp { len: meta.len(), modified: meta.modified().ok() }

@@ -438,7 +438,7 @@ fn untranslated_interface_text() {
         record(&app, &format!("tab {tab}"), drawn);
     }
     let _ = app.run("ui.tab", json!({"tab": "Home"}));
-    for page in ["home", "new", "open", "info", "export", "options"] {
+    for page in ["home", "new", "open", "info", "recover", "export", "options", "help"] {
         let _ = app.run("ui.backstage", json!({"value": true, "page": page}));
         let drawn = frame(&ctx, &mut app);
         record(&app, &format!("File › {page}"), drawn);

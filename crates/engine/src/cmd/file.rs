@@ -95,7 +95,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("file.save", "Save", "File", save)
             .key("Mod+S / Shift+F12 / Alt+Shift+F2")
-            .params(r#"{"path"?: string (required with `copy`), "password"?: string (encrypt this and later saves with it, as file.encrypt does), "markup"?: bool (Print Markup for a PDF, PNG, HTML, Markdown or text copy: comments shown; default file.printMarkup), "format"?: "wordml2003" (an .xml file as a Word 2003 XML Document) | "flatopc" (as a Word XML Document, the default; saving over a Word 2003 XML file keeps that format), "strict"?: bool (a .pdf or .png only: refuse, writing nothing, if a character can't be drawn or a picture is missing; see file.strictReport), "metricFontNotices"?: bool (for a native PDF save, include the output's [core family, drawn family] pairs in the result), "copy"?: bool (write a copy at `path`, as File › Export does: the document keeps its own file, unsaved changes and save stamps; not with `password`), "ifUnchanged"?: bool (AutoSave: refuse, writing nothing, if the document's own file was changed or removed by another program since it was opened or saved here)}"#)
+            .params(r#"{"path"?: string (required with `copy`), "password"?: string (encrypt this and later saves with it, as file.encrypt does), "markup"?: bool (Print Markup for a PDF, PNG, HTML, Markdown or text copy: comments shown; default file.printMarkup), "format"?: "wordml2003" (an .xml file as a Word 2003 XML Document) | "flatopc" (as a Word XML Document, the default; saving over a Word 2003 XML file keeps that format), "strict"?: bool (a .pdf or .png only: refuse, writing nothing, if a character can't be drawn or a picture is missing; see file.strictReport), "metricFontNotices"?: bool (for a native PDF save, include the output's [core family, drawn family] pairs in the result), "copy"?: bool (write a copy at `path`, as File › Export does: the document keeps its own file, unsaved changes and save stamps; not with `password`), "ifUnchanged"?: bool (AutoSave: refuse, writing nothing, if the document's own file was changed or removed by another program since it was opened or saved here), "overwrite"?: bool (replace the document's own file though another program changed it; without it such a save writes nothing: an error, or in the desktop app {"saved": false, "changed": true}). A read-only file is never written to}"#)
+            .pure(),
+        CommandSpec::new("file.settleChange", "File Changed Elsewhere", "File", settle_change)
+            .params(r#"{"keep": "mine" (replace the file with this document) | "theirs" (open the file as it is now; unsaved changes stay open as a document of their own) | "both" (save this document beside it under a new name), "password"?: string (with "theirs", when the file has a new one)}"#)
             .pure(),
         CommandSpec::new("file.saveAs", "Save As", "File", save_as).key(super::mac_or("F12 / Mod+Shift+S", "F12 / Alt+F2")).params(r#"{"path": string, "password"?: string, "markup"?: bool, "format"?: string (as file.save), "strict"?: bool (as file.save), "copy"?: bool (as file.save)}"#).pure(),
         // Pure: the password must not land in Repeat or a recorded macro, and it isn't an edit
@@ -265,18 +268,10 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
             s.add_opened_document(doc);
         }
     }
-    if let Some(z) = s.doc.settings.zoom {
-        super::view::restore_zoom(s, z);
-    }
-    s.path = Some(path.into());
-    s.disk_stamp = disk_stamp;
+    adopt_opened(s, path, v, disk_stamp);
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(opening) = opening {
         s.note_opening(std::path::Path::new(path), opening);
-    }
-    // A Markdown file's own text, for the view to show and Save to write back as it is.
-    if super::md_source::is_markdown_file(std::path::Path::new(path)) {
-        s.md_file = markdown_file_text(path, v);
     }
     // Like Word, a document opened with a password is saved with it again.
     if encrypted {
@@ -285,6 +280,90 @@ fn open(s: &mut Session, v: &Value) -> CmdResult {
     Ok(
         json!({"path": path, "paragraphs": s.doc.paragraph_count(), "words": s.doc.word_count(), "encrypted": encrypted, "alreadyOpen": false, "id": s.document_id()}),
     )
+}
+
+/// The active document, just read, is the file at `path` from now on; `disk_stamp` is how that
+/// file looked before it was read.
+fn adopt_opened(s: &mut Session, path: &str, v: &Value, disk_stamp: Option<crate::io::FileStamp>) {
+    if let Some(z) = s.doc.settings.zoom {
+        super::view::restore_zoom(s, z);
+    }
+    s.path = Some(path.into());
+    s.disk_stamp = disk_stamp;
+    // A Markdown file's own text, for the view to show and Save to write back as it is.
+    if super::md_source::is_markdown_file(std::path::Path::new(path)) {
+        s.md_file = markdown_file_text(path, v);
+    }
+}
+
+/// `file.settleChange`: another program wrote the document's file while it was open here, and
+/// the person has chosen. Nothing either side wrote is dropped unless they chose `mine`:
+/// `theirs` opens the file as it is now, and unsaved changes stay open as a document of their
+/// own; `both` saves this document beside the file, under a name that is free.
+#[cfg(not(target_arch = "wasm32"))]
+fn settle_change(s: &mut Session, v: &Value) -> CmdResult {
+    let Some(path) = s.path.clone() else { return Err(CmdError::Failed("the document has no file yet".into())) };
+    let stem = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    match p::req_str(v, "keep")? {
+        "mine" => save(s, &json!({"overwrite": true})),
+        "both" => {
+            let free = crate::io::free_name(&path, &format!("{stem} (my version)"))
+                .ok_or_else(|| CmdError::Failed("no free name was found for a copy".into()))?;
+            save(s, &json!({"path": free.to_string_lossy()}))
+        }
+        "theirs" => {
+            let name = path.to_string_lossy().to_string();
+            // Still open with the password it was opened with, unless a new one is given.
+            let mut read = v.clone();
+            if let (Some(o), Some(pw), None) = (read.as_object_mut(), &s.password, p::str(v, "password")) {
+                o.insert("password".into(), json!(pw.as_str()));
+            }
+            // Read before anything is let go of: a file that can't be read leaves things as they are.
+            let disk_stamp = crate::io::file_stamp(&path);
+            let (doc, encrypted) = read_document(s, &name, &read)?;
+            let mine = s.dirty.then(|| {
+                let title = format!("{stem} (my version)");
+                (s.path, s.disk_stamp) = (None, None);
+                s.md_file = super::md_source::FileText::default();
+                s.file_name = Some(title.clone());
+                title
+            });
+            if mine.is_some() {
+                s.add_opened_document(doc);
+            } else {
+                s.set_document(doc);
+            }
+            adopt_opened(s, &name, &read, disk_stamp);
+            if encrypted {
+                s.password = p::str(&read, "password").map(crate::io::Password::new);
+            }
+            Ok(json!({"path": name, "id": s.document_id(), "mine": mine, "opened": true}))
+        }
+        other => Err(CmdError::Params(format!("`keep` is \"mine\", \"theirs\" or \"both\", not {other:?}"))),
+    }
+}
+
+/// `file.recover {"goBack": true}`: the person looked at the work kept after a crash and wants
+/// the file as they last saved it. The kept work is let go of only once that file has been read.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn go_back_to_saved(s: &mut Session) -> CmdResult {
+    if s.recovered().is_none() {
+        return Err(CmdError::Failed("the document isn't one brought back after a crash".into()));
+    }
+    let Some(path) = s.path.clone() else { return Err(CmdError::Failed("the document has no saved file to go back to".into())) };
+    let name = path.to_string_lossy().to_string();
+    let disk_stamp = crate::io::file_stamp(&path);
+    let read = json!({});
+    let (doc, _) = read_document(s, &name, &read)?;
+    s.discard_recovery_copy();
+    s.set_document(doc);
+    adopt_opened(s, &name, &read, disk_stamp);
+    Ok(json!({"path": name, "id": s.document_id(), "opened": true}))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn settle_change(_s: &mut Session, _v: &Value) -> CmdResult {
+    Err(CmdError::Failed("the browser holds no files".into()))
 }
 
 /// How `file.open` goes on when another program's owner file says the file at `path` is open
@@ -449,10 +528,16 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
     // AutoSave (`ifUnchanged`) never writes over the document's own file once another program has
     // changed it since the document was read from it or last saved to it: that program's changes
     // would be lost without a word (#7069). Checked again just before the new bytes replace the
-    // file (`unchanged`); first here, so a changed file costs no serializing. A save the user asks
-    // for writes as before.
-    let own_conditional = p::bool(v, "ifUnchanged") == Some(true) && s.path.as_deref() == Some(path.as_path());
-    let unchanged = if own_conditional { s.disk_stamp } else { None };
+    // file (`unchanged`); first here, so a changed file costs no serializing. In the desktop app
+    // a save the user asks for is held to the same, but asks what to do: `overwrite` is the answer
+    // that replaces it. A file that has gone has nothing to lose, so their save puts it back.
+    let own = s.path.as_deref() == Some(path.as_path());
+    let own_conditional = p::bool(v, "ifUnchanged") == Some(true) && own;
+    #[cfg(not(target_arch = "wasm32"))]
+    let asked = own && !own_conditional && p::bool(v, "overwrite") != Some(true) && s.file_protection_enabled();
+    #[cfg(target_arch = "wasm32")]
+    let asked = false;
+    let unchanged = if own_conditional || (asked && crate::io::file_stamp(&path).is_some()) { s.disk_stamp } else { None };
     let name = || path.file_name().map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy()).to_string();
     // Without a record of how the file looked (it was missing a moment when it was read, say),
     // nothing says another program left it alone: no conditional write over it.
@@ -462,7 +547,22 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(stamp) = unchanged
         && crate::io::file_stamp(&path) != Some(stamp)
     {
+        // The desktop app asks in its window; anything else is told why nothing was written.
+        #[cfg(not(target_arch = "wasm32"))]
+        if asked {
+            s.push_ui_request(json!({"open": "fileChanged"}));
+            return Ok(json!({"saved": false, "changed": true}));
+        }
         return Err(CmdError::Failed(format!("{} was changed or removed by another program after it was opened or saved here", name())));
+    }
+    // Putting a new file in place of a read-only one would get round its protection.
+    #[cfg(not(target_arch = "wasm32"))]
+    if !crate::file_guard::can_write(&path) {
+        if own && !own_conditional && !as_copy && s.file_protection_enabled() {
+            s.push_ui_request(json!({"open": "fileProtected"}));
+            return Ok(json!({"saved": false, "readOnly": true}));
+        }
+        return Err(CmdError::Failed(format!("{} is read-only, so nothing was written to it: save under another name", name())));
     }
     if as_copy && v.get("password").is_some_and(|pw| !pw.is_null()) {
         return Err(CmdError::Params("`password` changes the document's own saves, so it can't come with `copy` (use file.encrypt)".into()));
@@ -547,6 +647,11 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
         // The file this save wrote, not whatever is there by the time it is looked at again.
         s.disk_stamp = Some(stamp);
         s.dirty = false;
+        // Work brought back after a crash is an ordinary saved document from here.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            s.recovery_slot.recovered = None;
+        }
         s.relayout();
         // What the file holds now.
         s.md_file = super::md_source::FileText::saved(exact.filter(|_| super::md_source::is_markdown_file(&path)));

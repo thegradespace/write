@@ -191,7 +191,7 @@ pub(super) struct RailFacts<'a> {
 }
 
 /// Paints the rail in `rect` of `ui` and reports the rows chosen in `choice`. Back to document leads (with a document
-/// open), then Home, New and Open, the "This document" group, and Options, the community link and About at the foot.
+/// open), then Home, New and Open, the "This document" group, and Options, the community link and Help at the foot.
 pub(super) fn show(ui: &mut Ui, rect: Rect, facts: &RailFacts<'_>, choice: &MenuChoice) {
     let look = Look::of(ui);
     let env = Env::of(ui);
@@ -270,8 +270,14 @@ pub(super) fn show(ui: &mut Ui, rect: Rect, facts: &RailFacts<'_>, choice: &Menu
             choice.discord.set(true);
         }
     }
-    let about = RowSpec { id: Id::unique("backstage-about"), text: tl!("About"), icon: None, selected: false, enabled: true };
-    if row(&mut foot, &look, &about).clicked() {
-        choice.about.set(true);
+    let help = RowSpec {
+        id: Id::unique(("backstage-page", "help")),
+        text: tl!("Help and privacy"),
+        icon: Some(crate::icons::spec("help")),
+        selected: facts.current == "help",
+        enabled: true,
+    };
+    if row(&mut foot, &look, &help).clicked() {
+        *choice.page.borrow_mut() = Some("help");
     }
 }

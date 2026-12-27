@@ -366,7 +366,11 @@ impl WordApp {
     /// tells the user).
     /// In the browser the save picker may write the file later ([`PromptSave::Later`], #1315).
     fn save_for_prompt(&mut self) -> Result<PromptSave, String> {
-        let v = self.execute("file.save", json!({}))?;
+        // The person is closing: what the save asks (a file changed elsewhere, say) goes to them.
+        let origin = std::mem::replace(&mut self.user_origin, true);
+        let saved = self.execute("file.save", json!({}));
+        self.user_origin = origin;
+        let v = saved?;
         let saved = v.get("saved").and_then(Value::as_bool) == Some(true) || v.get("downloaded").is_some();
         if !self.safely_saved(saved) {
             return Ok(PromptSave::NotSaved);
@@ -764,6 +768,15 @@ impl WordApp {
         if !keeps_everything(&path.to_string_lossy()) {
             let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             return Some(AutoSaveBlock::Format { name });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if self.session.file_read_only() || self.session.file_protected() {
+                return Some(AutoSaveBlock::ReadOnly);
+            }
+            if self.session.file_changed() {
+                return Some(AutoSaveBlock::ChangedElsewhere);
+            }
         }
         let opened_and_enabled = self.autosave_choice == Some(true) && self.read_from.as_ref() == Some(path);
         if !self.saved_here() && !opened_and_enabled {

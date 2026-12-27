@@ -404,9 +404,9 @@ impl WordApp {
         // Another document is shown (not when Open only showed its picker): the window's state
         // for the one it showed is put aside.
         if self.session.document_id() != document {
-            // A requested New/Open wins over the asynchronous startup recovery scan.
-            // Older copies remain available through File > Recover.
-            self.recovery_seen = true;
+            // A requested New/Open wins over the asynchronous startup recovery scan: it stays in
+            // front, and work a crash left opens behind it.
+            self.recovery_keep_front = true;
             self.sync_document();
         }
         if let Ok(v) = &r {
@@ -519,7 +519,7 @@ impl WordApp {
     /// Which file on disk the document is in, after `file.save`, `file.saveAs` or `file.open`.
     fn note_file_on_disk(&mut self, id: &str, params: &Value, v: &Value) {
         // A save makes the file eligible for AutoSave without changing the document's switch choice.
-        if matches!(id, "file.save" | "file.saveAs")
+        if matches!(id, "file.save" | "file.saveAs" | "file.settleChange")
             && v.get("saved").and_then(Value::as_bool) == Some(true)
             && v.get("path").and_then(Value::as_str).map(std::path::Path::new) == self.session.path.as_deref()
         {
@@ -530,6 +530,10 @@ impl WordApp {
         // names a file it never read.
         // `file.open` without a path only asks for the picker, and `data` that isn't a string is
         // ignored (the file is read from disk).
+        // Their version, or the saved file, read in place of what was open.
+        if matches!(id, "file.settleChange" | "file.recover") && v.get("opened").and_then(Value::as_bool) == Some(true) {
+            self.read_from = self.session.path.clone();
+        }
         if id == "file.open" && params.get("path").and_then(Value::as_str).is_some() && v.get("alreadyOpen").and_then(Value::as_bool) == Some(false) {
             self.read_from = if params.get("data").and_then(Value::as_str).is_some() { None } else { self.session.path.clone() };
         }
@@ -654,6 +658,16 @@ impl WordApp {
                     dialogs::prompts::open_file_in_use(self, &text("path"), &text("by"));
                 }
                 "fileInUse" => {}
+                // Save found the file changed elsewhere, or read-only: a script reads it in the result.
+                #[cfg(not(target_arch = "wasm32"))]
+                "fileChanged" if self.user_origin => {
+                    dialogs::file_state::open_changed(self);
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                "fileProtected" if self.user_origin => {
+                    dialogs::file_state::open_protected(self);
+                }
+                "fileChanged" | "fileProtected" => {}
                 "exportPdf" => self.export_dialog("pdf"),
                 "exportPng" => self.export_dialog("png"),
                 "insertPicture" => self.pick_picture(),

@@ -46,7 +46,7 @@ fn load_retrying(store: &mut Store, id: &str) -> Snapshot {
 fn snapshot(id: &str, text: &str) -> Snapshot {
     Snapshot {
         version: 1,
-        info: RecoveryInfo { id: id.into(), name: "Synthetic draft".into(), saved_at: crate::cmd::now_iso() },
+        info: RecoveryInfo { id: id.into(), name: "Synthetic draft".into(), saved_at: crate::cmd::now_iso(), path: None, stamp: None },
         generation: 0,
         document: Document::from_text(text),
     }
@@ -388,7 +388,8 @@ fn existing_file_is_unchanged_and_successful_save_removes_copy() {
     s.run("file.recover", &json!({"restore": id})).unwrap();
     settle(&mut s);
     assert_eq!(s.doc, expected);
-    assert!(s.path.is_none() && s.dirty);
+    assert!(s.dirty);
+    assert_eq!(s.path.as_deref(), Some(file.as_path()), "it is still that file, unsaved");
     assert_eq!(fs::read(&file).unwrap(), original);
     let saved = t.0.join("recovered.json");
     s.run("file.save", &json!({"path": saved})).unwrap();
@@ -673,4 +674,156 @@ fn removing_a_record_folder_waits_for_files_still_being_deleted() {
     });
     assert_eq!(denied.map_err(|e| e.kind()), Err(io::ErrorKind::PermissionDenied));
     assert_eq!(calls, 1);
+}
+
+/// Two documents open when the app dies: one from a file, one never saved.
+fn crash_with_two(t: &Temp, files: &Temp) -> PathBuf {
+    let path = files.0.join("Letter.json");
+    let mut s = session(&t.0);
+    s.run("text.insert", &json!({"text": "Saved words"})).unwrap();
+    s.run("file.save", &json!({"path": path})).unwrap();
+    s.run("text.insert", &json!({"text": " and more"})).unwrap();
+    s.run("file.new", &json!({})).unwrap();
+    s.run("text.insert", &json!({"text": "Never saved"})).unwrap();
+    save_now(&mut s);
+    path
+}
+fn reopen_all(s: &mut Session, keep_front: bool) -> usize {
+    let n = s.reopen_after_crash(keep_front);
+    let end = Instant::now() + Duration::from_secs(5);
+    while !s.recovery_documents().is_empty() && n > 0 {
+        s.recovery_tick();
+        assert!(Instant::now() < end, "the copies did not open");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    n
+}
+fn body(s: &Session) -> String {
+    s.doc.plain_text(StoryRef::Body)
+}
+/// Makes the document brought back from `path` the active one.
+fn show_file(s: &mut Session, path: &Path) {
+    let id = s.find_open(path).expect("brought back as that file");
+    s.switch_document(id).unwrap();
+}
+
+#[test]
+fn work_kept_after_a_crash_opens_by_itself_and_saves_to_its_own_file() {
+    let (t, files) = (Temp::new(), Temp::new());
+    let path = crash_with_two(&t, &files);
+    let saved = fs::read(&path).unwrap();
+    let mut s = session(&t.0);
+    assert_eq!(reopen_all(&mut s, false), 2);
+    assert_eq!(s.documents().len(), 2, "the blank document gave way");
+    assert_eq!(fs::read(&path).unwrap(), saved, "opening writes nothing");
+    show_file(&mut s, &path);
+    assert!(s.dirty && body(&s).contains("and more"));
+    assert_eq!(s.recovered().unwrap().path.as_deref(), path.to_str());
+    s.run("file.save", &json!({})).unwrap();
+    assert_ne!(fs::read(&path).unwrap(), saved);
+    s.run("text.insert", &json!({"text": "x"})).unwrap();
+    assert!(s.recovered().is_none(), "an ordinary document again");
+}
+
+#[test]
+fn going_back_to_the_saved_file_lets_go_of_the_kept_work() {
+    let (t, files) = (Temp::new(), Temp::new());
+    let path = crash_with_two(&t, &files);
+    let mut s = session(&t.0);
+    reopen_all(&mut s, false);
+    // The one never saved has nothing to go back to.
+    let untitled = s.documents().into_iter().map(|d| d.id).find(|&id| s.with_document(id, |s| s.path.is_none()).unwrap()).unwrap();
+    s.with_document(untitled, |s| assert!(s.run("file.recover", &json!({"goBack": true})).is_err() && s.dirty)).unwrap();
+    show_file(&mut s, &path);
+    // A file that can't be read leaves the kept work where it is.
+    let saved = fs::read(&path).unwrap();
+    fs::write(&path, "not a document").unwrap();
+    assert!(s.run("file.recover", &json!({"goBack": true})).is_err());
+    assert!(s.dirty && body(&s).contains("and more"));
+    fs::write(&path, saved).unwrap();
+    s.run("file.recover", &json!({"goBack": true})).unwrap();
+    assert!(!s.dirty && s.recovered().is_none());
+    assert_eq!(body(&s).trim(), "Saved words");
+    settle(&mut s);
+    save_now(&mut s);
+    assert_eq!(records(&t.0).len(), 1, "only the other document's copy is left");
+}
+
+#[test]
+fn a_file_changed_since_the_crash_is_not_taken_for_ours() {
+    let (t, files) = (Temp::new(), Temp::new());
+    let path = crash_with_two(&t, &files);
+    let theirs = crate::io::save_bytes("Letter.json", &Document::from_text("Theirs, newer and longer")).unwrap();
+    fs::write(&path, &theirs).unwrap();
+    let mut s = session(&t.0);
+    reopen_all(&mut s, false);
+    show_file(&mut s, &path);
+    assert!(s.run("file.save", &json!({"ifUnchanged": true})).is_err());
+    assert_eq!(fs::read(&path).unwrap(), theirs);
+}
+
+#[test]
+fn a_file_that_has_gone_only_lends_its_name() {
+    let (t, files) = (Temp::new(), Temp::new());
+    let path = crash_with_two(&t, &files);
+    fs::remove_file(&path).unwrap();
+    let mut s = session(&t.0);
+    reopen_all(&mut s, false);
+    assert!(s.find_open(&path).is_none());
+    assert!(s.documents().iter().any(|d| d.title == "Letter"), "{:?}", s.documents().iter().map(|d| d.title.clone()).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_document_asked_for_stays_in_front_and_shows_the_kept_work_when_it_is_that_file() {
+    let (t, files) = (Temp::new(), Temp::new());
+    let path = crash_with_two(&t, &files);
+    let other = files.0.join("Other.txt");
+    fs::write(&other, "Asked for").unwrap();
+    let mut s = session(&t.0);
+    s.run("file.open", &json!({"path": other})).unwrap();
+    let front = s.document_id();
+    reopen_all(&mut s, true);
+    assert_eq!(s.document_id(), front);
+    assert_eq!(s.documents().len(), 3);
+    drop(s);
+
+    let mut s = session(&t.0);
+    fs::remove_file(t.0.join("reopening")).unwrap(); // As if the run before had gone on a while.
+    s.run("file.open", &json!({"path": path})).unwrap();
+    reopen_all(&mut s, true);
+    assert_eq!(s.documents().len(), 2, "the file isn't open twice");
+    assert_eq!(s.path.as_deref(), Some(path.as_path()));
+    assert!(s.dirty && body(&s).contains("and more"), "{}", body(&s));
+}
+
+/// If opening the kept work is what ends the app, the next start only lists it.
+#[test]
+fn a_start_that_ended_while_opening_is_not_repeated() {
+    let (t, files) = (Temp::new(), Temp::new());
+    crash_with_two(&t, &files);
+    let mut s = session(&t.0);
+    assert_eq!(reopen_all(&mut s, false), 2);
+    drop(s); // Died within the first moments.
+    let mut s = session(&t.0);
+    assert_eq!(s.reopen_after_crash(false), 0);
+    assert_eq!(s.recovery_documents().len(), 2, "still there to choose");
+    drop(s);
+    let mut s = session(&t.0);
+    assert_eq!(reopen_all(&mut s, false), 2, "and the start after that tries again");
+    s.finish_recovery();
+    assert!(!t.0.join("reopening").exists(), "a clean exit is no crash");
+}
+
+#[test]
+fn an_old_copy_is_listed_but_not_opened() {
+    let t = Temp::new();
+    let id = new_id().unwrap();
+    let mut old = snapshot(&id, "Left weeks ago");
+    old.info.saved_at = "2020-01-01T00:00:00Z".into();
+    let mut store = Store::new(t.0.clone()).unwrap();
+    store.save(old).unwrap();
+    drop(store);
+    let mut s = session(&t.0);
+    assert_eq!(s.reopen_after_crash(false), 0);
+    assert_eq!(s.recovery_documents().len(), 1);
 }

@@ -295,7 +295,7 @@ MAP = {
     "themes": P("paint-roller"), "thesaurus": P("book-open-text"), "thickness": D(), "toText": P("text-align-left"), "toc": P("list-dashes"),
     "trackChanges": D("change bar beside lines"), "transform": P("wave-sine"), "translate": P("translate"), "underline": P("text-underline"),
     "undo": P("arrow-u-up-left"), "unlinkCitations": P("link-break"), "update": P("arrows-clockwise"), "updateTable": P("clock-clockwise"),
-    "user": P("user"), "vertical": P("line-vertical"), "video": P("video"), "watermark": P("stamp"), "webLayout": P("globe-simple"),
+    "user": P("user"), "vertical": P("line-vertical"), "video": P("video"), "warning": P("warning"), "watermark": P("stamp"), "webLayout": P("globe-simple"),
     "wordArt": P("flag-banner"), "wordCount": P("hash-straight"), "wrapText": D(), "zoom": P("scan"), "zoom100": P("frame-corners"),
     "zoomIn": P("magnifying-glass-plus"), "zoomOut": P("magnifying-glass-minus"),
 }

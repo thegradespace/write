@@ -419,6 +419,8 @@ pub(crate) struct Request {
     pub document: u64,
     pub revision: u64,
     pub replace: bool,
+    /// Opened by itself after a crash, not chosen from the list.
+    pub reopening: bool,
 }
 /// One open document's recovery state: the record its copy is kept in, the revision that copy
 /// holds, and when the next copy may be written. Each open document has its own, parked with it.
@@ -429,10 +431,12 @@ pub(crate) struct Slot {
     pub due: Instant,
     /// A failed discard of this document's copy is tried again from then on.
     pub retry: Option<Instant>,
+    /// The copy this document was brought back from, until it is saved.
+    pub recovered: Option<RecoveryInfo>,
 }
 impl Default for Slot {
     fn default() -> Self {
-        Self { id: None, revision: None, due: Instant::now() + INTERVAL, retry: None }
+        Self { id: None, revision: None, due: Instant::now() + INTERVAL, retry: None, recovered: None }
     }
 }
 impl Slot {
@@ -489,6 +493,7 @@ pub(crate) struct DocRecovery<'a> {
     pub rev: u64,
     pub doc: &'a Document,
     pub path: Option<&'a Path>,
+    pub stamp: Option<crate::io::FileStamp>,
     pub slot: &'a mut Slot,
 }
 /// The process's recovery worker: one thread and one store for every open document, so records
@@ -506,9 +511,18 @@ pub(crate) struct Recovery {
     closed: Vec<(String, bool)>,
     /// A loaded copy that replaces its (untouched blank) document once that document is active.
     pub held: Option<(Box<Snapshot>, Request)>,
+    /// Copies still to be opened after a crash ([`Session::reopen_after_crash`](crate::Session)).
+    reopen: std::collections::VecDeque<String>,
+    /// Present while they are opened and for a moment after: a start that finds it opens nothing
+    /// by itself, in case opening is what ended the run before.
+    marker: PathBuf,
+    marked: Option<Instant>,
+    /// Whether the document to leave in front is already open.
+    pub reopened_first: bool,
 }
 impl Recovery {
     pub fn start(root: PathBuf, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Self, String> {
+        let marker = root.join("reopening");
         let (tx, jobs) = mpsc::sync_channel(1);
         let (events, rx) = mpsc::channel();
         std::thread::Builder::new()
@@ -557,7 +571,58 @@ impl Recovery {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { tx, rx, documents: Vec::new(), ready: false, busy: true, error: None, alive: true, closed: Vec::new(), held: None })
+        Ok(Self {
+            tx,
+            rx,
+            documents: Vec::new(),
+            ready: false,
+            busy: true,
+            error: None,
+            alive: true,
+            closed: Vec::new(),
+            held: None,
+            reopen: Default::default(),
+            marker,
+            marked: None,
+            reopened_first: false,
+        })
+    }
+    /// Lines up `ids` to be opened, and says how many. None when the run before this one ended
+    /// while it was opening its own.
+    pub fn reopen(&mut self, ids: Vec<String>) -> usize {
+        if fs::symlink_metadata(&self.marker).is_ok() {
+            let _ = fs::remove_file(&self.marker);
+            return 0;
+        }
+        if let Err(e) = private_file(&self.marker, false) {
+            log::warn!("recovery: {}: {e}", self.marker.display());
+            return 0;
+        }
+        self.marked = Some(Instant::now() + INTERVAL);
+        self.reopen = ids.into();
+        self.reopen.len()
+    }
+    /// The next copy to open, when the worker is free to read it.
+    pub fn next_to_reopen(&mut self) -> Option<RecoveryInfo> {
+        if self.busy || !self.ready || !self.alive || self.held.is_some() {
+            return None;
+        }
+        while let Some(id) = self.reopen.pop_front() {
+            self.marked = Some(Instant::now() + INTERVAL);
+            if let Some(info) = self.documents.iter().find(|d| d.id == id) {
+                return Some(info.clone());
+            }
+        }
+        if self.marked.is_some_and(|t| Instant::now() >= t) {
+            self.reopening_done();
+        }
+        None
+    }
+    /// Everything opened and the app is still running: the next start may do the same.
+    pub fn reopening_done(&mut self) {
+        if self.marked.take().is_some() {
+            let _ = fs::remove_file(&self.marker);
+        }
     }
     fn queue(&mut self, job: Job) -> Result<(), String> {
         if !self.alive {
@@ -685,8 +750,14 @@ impl Recovery {
                 Some(id) => id.clone(),
                 None => new_id()?,
             };
-            let name = d.path.and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled draft".into());
-            let info = RecoveryInfo { id: id.clone(), name, saved_at: crate::cmd::now_iso() };
+            let name = d
+                .path
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().to_string())
+                .or_else(|| d.slot.recovered.as_ref().map(|r| r.name.clone()))
+                .unwrap_or_else(|| "Untitled draft".into());
+            let path = d.path.map(|p| p.to_string_lossy().to_string());
+            let info = RecoveryInfo { id: id.clone(), name, saved_at: crate::cmd::now_iso(), path, stamp: d.stamp };
             self.queue(Job::Save(Box::new(Snapshot { version: 1, info, generation: 0, document: d.doc.clone() }), d.id))?;
             d.slot.id = Some(id);
             d.slot.revision = Some(d.rev);
@@ -705,12 +776,17 @@ impl Recovery {
         if self.closed.iter().any(|(_, queued)| !queued) || self.held.as_ref().is_some_and(|(_, r)| !r.replace) {
             return Some(min);
         }
+        if !self.reopen.is_empty() {
+            return Some(min);
+        }
+        let marked = self.marked.map(|t| t.saturating_duration_since(now));
         docs.filter_map(|(wants_copy, rev, slot)| match (wants_copy, &slot.id) {
             (false, Some(_)) => Some(slot.retry.map_or(min, |t| t.saturating_duration_since(now))),
             (false, None) => None,
             (true, _) if slot.revision == Some(rev) => None,
             (true, _) => Some(slot.due.saturating_duration_since(now)),
         })
+        .chain(marked)
         .min()
         .map(|d| d.max(min))
     }

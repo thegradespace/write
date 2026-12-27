@@ -79,7 +79,7 @@ adapted; our own drawings on the same 256 grid). `kept` icons are drawn by hand 
 | `deleteTable` | `table` with a x badge in a fixed colour | Phosphor Icons (MIT), adapted |
 | `demote` | `arrow-fat-line-right` | Phosphor Icons (MIT), adapted |
 | `designMode` | `pencil-ruler` | Phosphor Icons (MIT), adapted |
-| `dictate` | kept (redrawn by hand in the same style; a test pins its shape) | WordCraft contributors, original |
+| `dictate` | kept | WordCraft contributors, original |
 | `discord` | kept | WordCraft contributors, original |
 | `discordPill` | kept | WordCraft contributors, original |
 | `distributeCols` | `columns` | Phosphor Icons (MIT), adapted |
@@ -328,6 +328,7 @@ adapted; our own drawings on the same 256 grid). `kept` icons are drawn by hand 
 | `user` | `user` | Phosphor Icons (MIT), adapted |
 | `vertical` | `line-vertical` | Phosphor Icons (MIT), adapted |
 | `video` | `video` | Phosphor Icons (MIT), adapted |
+| `warning` | `warning` | Phosphor Icons (MIT), adapted |
 | `watermark` | `stamp` | Phosphor Icons (MIT), adapted |
 | `webLayout` | `globe-simple` | Phosphor Icons (MIT), adapted |
 | `wordArt` | `flag-banner` | Phosphor Icons (MIT), adapted |

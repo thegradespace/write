@@ -29,16 +29,36 @@ use serde_json::json;
 use super::{QAT_MENU, qat_enabled, undo_list_rows};
 use crate::WordApp;
 
+/// Where the document's work stands, after its name in the title.
+fn save_state(app: &WordApp) -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    match crate::file_watch::state(app) {
+        Some(crate::file_watch::FileState::Recovered) => return tl!("Recovered").to_string(),
+        Some(crate::file_watch::FileState::Changed) => return tl!("AutoSave paused").to_string(),
+        Some(crate::file_watch::FileState::ReadOnly) => return tl!("Read-only").to_string(),
+        Some(crate::file_watch::FileState::Missing | crate::file_watch::FileState::Format) | None => {}
+    }
+    if app.session.dirty {
+        return tl!("Edited").to_string();
+    }
+    if app.session.path.is_none() {
+        return tl!("Not saved").to_string();
+    }
+    // The time of today's save; an older file only says that it is saved.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(at) = app.session.disk_stamp.and_then(|stamp| stamp.modified()).map(chrono::DateTime::<chrono::Local>::from)
+        && app.saved_here()
+        && at.date_naive() == chrono::Local::now().date_naive()
+    {
+        return crate::i18n::fmt(tl!("Saved {time}"), &[("time", &at.format("%H:%M").to_string())]).to_string();
+    }
+    tl!("Saved").to_string()
+}
+
 /// Fills the shell's title slot: the title bar, and what its title and Close report.
 pub(crate) fn show(ui: &mut Ui, _cx: &mut BodyCx<'_>, app: &mut WordApp) {
     let title = if app.has_document() {
-        let state = if app.session.dirty {
-            tl!("Edited")
-        } else if app.session.path.is_some() {
-            tl!("Saved")
-        } else {
-            tl!("Not saved")
-        };
+        let state = save_state(app);
         Title::new(format!("{} — {state}", craft::i18n::file_name(&app.title_stem(), super::interface_direction())))
             .action(tl!("Rename Document").to_string())
     } else {
