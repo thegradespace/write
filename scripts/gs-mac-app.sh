@@ -34,11 +34,12 @@ if [ "${GS_ALLOW_STALE:-0}" != 1 ]; then
 fi
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Licences"
 cp "$TARGET/wordcraft" "$APP/Contents/MacOS/Gradespace Write"
 cp "$TARGET/wordcraft-cli" "$APP/Contents/MacOS/wordcraft-cli"
 [ -x "$TARGET/gradespace-convert" ] && cp "$TARGET/gradespace-convert" "$APP/Contents/MacOS/gradespace-convert"
 if [ -n "$TOOLS" ]; then
+  echo "warning: the licences of the tools in $TOOLS are not collected; add them before giving this app to anyone" >&2
   for tool in pdfcraft-cli deckcraft-cli gridcraft-cli; do
     [ -x "$TOOLS/$tool" ] && cp "$TOOLS/$tool" "$APP/Contents/MacOS/$tool"
   done
@@ -51,9 +52,11 @@ FONTS="${CRAFT_FONTS_DIR:-}"
 if [[ -z "$FONTS" && -d "$ROOT/../craft-fonts/fonts" ]] && grep -qs CRAFT_FONTS_DIR "$ROOT/.cargo/config.toml"; then FONTS="$ROOT/../craft-fonts"; fi
 if [[ -n "$FONTS" ]]; then
   for f in "$FONTS"/fonts/*/OFL.txt; do
-    if [[ -f "$f" ]]; then cp "$f" "$APP/Contents/Resources/OFL-$(basename "$(dirname "$f")").txt"; fi
+    if [[ -f "$f" ]]; then cp "$f" "$APP/Contents/Resources/Licences/OFL-$(basename "$(dirname "$f")").txt"; fi
   done
 fi
+# Every licence the app must carry, in one folder: ours, and that of each package built into it.
+python3 "$ROOT/scripts/gs-licences.py" wordcraft,wordcraft-cli,wordcraft-convert "$APP/Contents/Resources/Licences"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@BUILD_SHA@/$SHA/g" \
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
