@@ -5,6 +5,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod fit;
+mod kept;
 mod model_bridge;
 
 pub use craft_docx::{
@@ -69,32 +70,42 @@ pub fn read_with(bytes: &[u8], opts: &ReadOptions) -> Result<wordcraft_doc::Docu
     let shared_opts =
         craft_docx::ReadOptions { password: opts.password, chunks: opts.chunks.as_ref().map(|_| &bridge_importer as craft_docx::ChunkImporter) };
 
-    let shared = craft_docx::read_with(bytes, &shared_opts)?;
-    from_shared_model(shared)
+    // An encrypted package is opened here first, so its rows can be read too.
+    let plain = if is_encrypted(bytes) { opts.password.map(|p| decrypt(bytes, Some(p))).transpose()? } else { None };
+    let bytes = plain.as_deref().unwrap_or(bytes);
+    let shared = craft_docx::read_with(&kept::before_reading(bytes), &shared_opts)?;
+    let mut doc = from_shared_model(shared)?;
+    kept::complete_style_margins(&mut doc, &kept::partial_style_margins(bytes));
+    Ok(doc)
 }
 
 /// Read a Word XML file (`.xml`).
 pub fn read_xml(bytes: &[u8]) -> Result<wordcraft_doc::Document, DocxError> {
-    let shared = craft_docx::read_xml(bytes)?;
+    let shared = craft_docx::read_xml(&kept::before_reading(bytes))?;
     from_shared_model(shared)
 }
 
 /// Write a document as `.docx`.
 pub fn write(doc: &wordcraft_doc::Document) -> Result<Vec<u8>, DocxError> {
-    let shared = to_shared_model(doc)?;
-    craft_docx::write(&shared)
+    let (shared, rows) = model_bridge::to_shared_with_rows(doc)?;
+    finish(craft_docx::write(&shared)?, rows)
 }
 
 /// Write a document with a specific package flavor.
 pub fn write_as(doc: &wordcraft_doc::Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
-    let shared = to_shared_model(doc)?;
-    craft_docx::write_as(&shared, flavor)
+    let (shared, rows) = model_bridge::to_shared_with_rows(doc)?;
+    finish(craft_docx::write_as(&shared, flavor)?, rows)
+}
+
+/// Puts the tracked table rows back in a written file, when the document has any.
+fn finish(bytes: Vec<u8>, rows: bool) -> Result<Vec<u8>, DocxError> {
+    if rows { kept::after_writing(bytes).map_err(|e| DocxError::Xml(e.into())) } else { Ok(bytes) }
 }
 
 /// Write a document as a Flat OPC XML file.
 pub fn write_flat(doc: &wordcraft_doc::Document) -> Result<Vec<u8>, DocxError> {
-    let shared = to_shared_model(doc)?;
-    craft_docx::write_flat(&shared)
+    let (shared, rows) = model_bridge::to_shared_with_rows(doc)?;
+    finish(craft_docx::write_flat(&shared)?, rows)
 }
 
 /// Write a document as Word 2003 XML.

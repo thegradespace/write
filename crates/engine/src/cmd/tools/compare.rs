@@ -306,6 +306,7 @@ fn strip_block_revisions(b: &mut Block) {
                 t.props.fmt_change = None;
                 for row in &mut t.rows {
                     row.props.fmt_change = None;
+                    row.props.row_change = None;
                     if let Some(ex) = row.props.exceptions.as_deref_mut() {
                         ex.fmt_change = None;
                     }
@@ -1370,7 +1371,12 @@ fn strip_table_props(t: &wordcraft_doc::props::TableProps) -> wordcraft_doc::pro
 
 /// Strip revision bookkeeping from row properties (and any nested row table-property exceptions).
 fn strip_row_props(r: &wordcraft_doc::props::RowProps) -> wordcraft_doc::props::RowProps {
-    wordcraft_doc::props::RowProps { fmt_change: None, exceptions: r.exceptions.as_deref().map(|e| Box::new(strip_table_props(e))), ..r.clone() }
+    wordcraft_doc::props::RowProps {
+        fmt_change: None,
+        row_change: None,
+        exceptions: r.exceptions.as_deref().map(|e| Box::new(strip_table_props(e))),
+        ..r.clone()
+    }
 }
 
 /// Strip revision bookkeeping and structural merge fields from cell properties.

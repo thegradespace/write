@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::para::{InlineObject, OBJ, Run};
-use crate::props::{CellMergeChange, CellProps, CharProps, ParaProps};
+use crate::props::{CellMergeChange, CellProps, CharProps, ParaProps, RowChange};
 use crate::{Block, Blocks, DocError, Document, Paragraph, Part, PartKind, Path, Pos, Result, para_block};
 use crate::{Table, table::MAX_TABLE_DEPTH};
 
@@ -550,6 +550,7 @@ impl Relink<'_> {
                     }
                     for row in t.rows.iter_mut() {
                         self.shift_change(&mut row.props.fmt_change);
+                        row.props.row_change = row.props.row_change.and_then(|ch| self.rev_id(ch.rev).map(|rev| RowChange { rev, ..ch }));
                         for cell in row.cells.iter_mut() {
                             self.shift_cell_changes(&mut cell.props);
                             todo.extend(cell.blocks.iter_mut().map(Arc::make_mut));

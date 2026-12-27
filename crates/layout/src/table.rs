@@ -164,6 +164,11 @@ fn table_style(ctx: &Ctx, t: &Table) -> Option<TableStyleProps> {
     ctx.doc.styles.table_style(t.props.style.as_deref()?)
 }
 
+/// The table's indent from the start margin: its own, else its style's.
+fn table_indent(t: &Table, style: Option<&TableStyleProps>) -> f32 {
+    t.props.indent.or(style.and_then(|s| s.parts.indent)).unwrap_or(0.0)
+}
+
 /// The table's default cell margins: its own, else its style's, else Word's.
 fn default_margins(t: &Table, style: Option<&TableStyleProps>) -> [f32; 4] {
     t.props.cell_margins.or(style.and_then(|s| s.parts.cell_margins)).unwrap_or(DEFAULT_MARGINS)
@@ -370,7 +375,7 @@ pub(crate) fn float_offset_shift(ctx: &Ctx, t: &Table) -> f32 {
         return first_row_left_border(t, &borders, last) / 2.0 - start;
     }
     if ctx.doc.settings.compat_mode < 15 {
-        first_cell_left_margin_in(t, default_margins(t, style.as_ref())) - t.props.indent.unwrap_or(0.0)
+        first_cell_left_margin_in(t, default_margins(t, style.as_ref())) - table_indent(t, style.as_ref())
     } else {
         -first_row_left_border(t, &table_borders(t, style.as_ref()), 0) / 2.0
     }
@@ -627,7 +632,7 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
     // Word 2013 and later (compatibility mode 15) put the table's border at the margin (plus its
     // indent); earlier modes line the first cell's text up with it instead, outside cells.
     let margins_def = default_margins(t, style);
-    let indent = t.props.indent.unwrap_or(0.0);
+    let indent = table_indent(t, style);
     let tborders = table_borders(t, style);
     // A right-to-left table (`w:bidiVisual`) mirrors: its first column stands at the right, its
     // start alignment and indent are measured from the right margin, and each cell's start

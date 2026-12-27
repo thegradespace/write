@@ -43,6 +43,7 @@ mod strict_drawings;
 mod text_alignment;
 mod text_boxes;
 mod toc_ranges;
+mod tracked_rows;
 mod twips_wrap;
 mod undefined_style;
 mod vml_shapes;

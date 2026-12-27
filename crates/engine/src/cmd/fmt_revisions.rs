@@ -218,7 +218,7 @@ fn strip_table(t: &TableProps) -> TableProps {
     TableProps { fmt_change: None, ..t.clone() }
 }
 fn strip_row(r: &RowProps) -> RowProps {
-    RowProps { fmt_change: None, ..r.clone() }
+    RowProps { fmt_change: None, row_change: None, ..r.clone() }
 }
 fn strip_cell(c: &CellProps) -> CellProps {
     CellProps { fmt_change: None, merge_change: None, span: 0, vmerge: VMerge::None, ..c.clone() }
@@ -431,7 +431,10 @@ pub fn resolve_containers(blocks: &mut Blocks, accept: bool, depth: usize) {
             }
             Block::Table(t) => {
                 resolve_table(t, accept);
+                // Inserted rows that are rejected, and deleted ones that are accepted, go away.
+                t.rows.retain(|r| !r.props.row_change.is_some_and(|ch| ch.removes(accept)));
                 for r in &mut t.rows {
+                    r.props.row_change = None;
                     resolve_row(r, accept);
                     for c in &mut r.cells {
                         resolve_cell(c, accept);
@@ -440,6 +443,10 @@ pub fn resolve_containers(blocks: &mut Blocks, accept: bool, depth: usize) {
                 }
             }
         }
+    }
+    // A table left with no rows goes too; a paragraph always stays.
+    if blocks.iter().any(|b| b.as_para().is_some()) {
+        blocks.retain(|b| !matches!(&**b, Block::Table(t) if t.rows.is_empty()));
     }
 }
 
@@ -453,7 +460,7 @@ pub fn resolve_table(t: &mut Table, accept: bool) {
 /// Accept or reject a row's change.
 pub fn resolve_row(r: &mut Row, accept: bool) {
     if let Some(ch) = r.props.fmt_change.take().filter(|_| !accept) {
-        r.props = RowProps { fmt_change: None, ..ch.old };
+        r.props = RowProps { fmt_change: None, row_change: r.props.row_change, ..ch.old };
     }
 }
 
@@ -505,10 +512,7 @@ pub fn table_diff(t: &TableProps) -> Vec<Value> {
         .unwrap_or_default()
 }
 pub fn row_diff(r: &RowProps) -> Vec<Value> {
-    r.fmt_change
-        .as_ref()
-        .map(|ch| diff(&RowProps { fmt_change: None, ..ch.old.clone() }, &RowProps { fmt_change: None, ..r.clone() }))
-        .unwrap_or_default()
+    r.fmt_change.as_ref().map(|ch| diff(&strip_row(&ch.old), &strip_row(r))).unwrap_or_default()
 }
 pub fn cell_diff(c: &CellProps) -> Vec<Value> {
     c.fmt_change

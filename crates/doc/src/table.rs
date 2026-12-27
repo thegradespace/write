@@ -213,6 +213,7 @@ impl Table {
         }
         let mut row = Row { props: src.props.clone(), cells: Vec::with_capacity(src.cells.len()), controls: ControlWrap::default() };
         row.props.header = false;
+        row.props.row_change = None;
         for c in &src.cells {
             let mut nc = Cell::empty();
             nc.props = c.props.clone();

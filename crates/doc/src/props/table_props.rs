@@ -248,6 +248,25 @@ pub struct RowProps {
     /// Tracked formatting change (`w:trPrChange`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<RowProps>>>,
+    /// The row itself was inserted or deleted with Track Changes on (`w:trPr/w:ins`, `w:del`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_change: Option<RowChange>,
+}
+
+/// A tracked insertion or deletion of a whole table row (ECMA-376 §17.13.5.12, §17.13.5.16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RowChange {
+    /// Index into `Document::revisions`.
+    pub rev: u32,
+    pub deleted: bool,
+}
+
+impl RowChange {
+    /// Whether accepting (or rejecting) the change takes the row away.
+    pub fn removes(self, accept: bool) -> bool {
+        self.deleted == accept
+    }
 }
 
 fn is_zero(v: &u32) -> bool {

@@ -18026,3 +18026,72 @@ fn a_checked_save_writes_only_over_the_file_it_expects() {
     assert_eq!(crate::io::file_stamp(&path), Some(stamp));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A table with a row deleted with Track Changes, a plain one and an inserted one.
+fn tracked_rows_session() -> Session {
+    use wordcraft_doc::{Block, Revision, RevisionKind, props::RowChange};
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("insert.table", &json!({"rows": 3, "cols": 2})).unwrap();
+    let rev = |kind| Revision { kind, author: "A".into(), ..Default::default() };
+    s.doc.revisions = vec![rev(RevisionKind::Delete), rev(RevisionKind::Insert)];
+    for b in s.doc.body.iter_mut() {
+        if let Block::Table(t) = std::sync::Arc::make_mut(b) {
+            for (r, name) in ["gone", "stays", "new"].iter().enumerate() {
+                let Block::Para(p) = std::sync::Arc::make_mut(&mut t.rows[r].cells[0].blocks[0]) else { panic!("a paragraph") };
+                let c = wordcraft_doc::CharProps { del: (r == 0).then_some(0), ins: (r == 2).then_some(1), ..Default::default() };
+                p.insert_text(0, name, &c).unwrap();
+            }
+            t.rows[0].props.row_change = Some(RowChange { rev: 0, deleted: true });
+            t.rows[2].props.row_change = Some(RowChange { rev: 1, deleted: false });
+        }
+    }
+    s
+}
+
+fn table_rows(s: &Session) -> Vec<String> {
+    let t = s.doc.body.iter().find_map(|b| if let wordcraft_doc::Block::Table(t) = &**b { Some(t) } else { None });
+    t.map(|t| t.rows.iter().map(|r| r.cells[0].blocks[0].as_para().unwrap().plain_text()).collect()).unwrap_or_default()
+}
+
+#[test]
+fn accepting_or_rejecting_all_settles_tracked_rows() {
+    for (cmd, want) in [("review.acceptAll", ["stays", "new"]), ("review.rejectAll", ["gone", "stays"])] {
+        let mut s = tracked_rows_session();
+        s.run(cmd, &json!({})).unwrap();
+        assert_eq!(table_rows(&s), want, "{cmd}");
+        assert!(s.doc.revisions.is_empty(), "{cmd}");
+        s.run("edit.undo", &json!({})).unwrap();
+        assert_eq!(table_rows(&s), ["gone", "stays", "new"], "undo {cmd}");
+    }
+}
+
+#[test]
+fn accepting_a_deleted_rows_text_then_the_row_takes_it_away() {
+    use wordcraft_doc::Block;
+    let mut s = tracked_rows_session();
+    for b in s.doc.body.iter_mut() {
+        if let Block::Table(t) = std::sync::Arc::make_mut(b) {
+            let Block::Para(p) = std::sync::Arc::make_mut(&mut t.rows[0].cells[1].blocks[0]) else { panic!("a paragraph") };
+            p.insert_text(0, "too", &wordcraft_doc::CharProps { del: Some(0), ..Default::default() }).unwrap();
+        }
+    }
+    s.run("select.documentStart", &json!({})).ok();
+    s.run("review.nextChange", &json!({})).unwrap();
+    s.run("review.accept", &json!({})).unwrap();
+    assert_eq!(table_rows(&s), ["", "stays", "new"], "one cell's text alone leaves the row");
+    s.run("review.nextChange", &json!({})).unwrap();
+    s.run("review.accept", &json!({})).unwrap();
+    assert_eq!(table_rows(&s), ["stays", "new"]);
+}
+
+#[test]
+fn a_table_whose_every_row_was_deleted_goes_when_accepted() {
+    let mut s = tracked_rows_session();
+    for b in s.doc.body.iter_mut() {
+        if let wordcraft_doc::Block::Table(t) = std::sync::Arc::make_mut(b) {
+            t.rows.truncate(1);
+        }
+    }
+    s.run("review.acceptAll", &json!({})).unwrap();
+    assert!(!s.doc.body.iter().any(|b| matches!(&**b, wordcraft_doc::Block::Table(_))));
+}
