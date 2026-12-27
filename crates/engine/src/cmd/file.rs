@@ -309,7 +309,7 @@ fn settle_change(s: &mut Session, v: &Value) -> CmdResult {
         "both" => {
             let free = crate::io::free_name(&path, &format!("{stem} (my version)"))
                 .ok_or_else(|| CmdError::Failed("no free name was found for a copy".into()))?;
-            save(s, &json!({"path": free.to_string_lossy()}))
+            save(s, &json!({"path": free.to_string_lossy(), "moveThere": true}))
         }
         "theirs" => {
             let name = path.to_string_lossy().to_string();
@@ -642,7 +642,10 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
     // A Markdown file saved as another one loses nothing its own save wouldn't: it moves there.
     let own_file = s.path.as_deref() == Some(path.as_path());
     let markdown_to_markdown = super::md_source::is_markdown_file(&path) && s.path.as_deref().is_some_and(super::md_source::is_markdown_file);
-    if own_file || markdown_to_markdown || ["docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf", "json", "xml"].contains(&ext.as_str()) {
+    // Keeping both versions of a changed file (`file.settleChange`) moves to the new one, whatever
+    // the format: the old file is the other person's from here.
+    let moves = p::bool(v, "moveThere") == Some(true);
+    if own_file || moves || markdown_to_markdown || ["docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf", "json", "xml"].contains(&ext.as_str()) {
         s.path = Some(path.clone());
         // The file this save wrote, not whatever is there by the time it is looked at again.
         s.disk_stamp = Some(stamp);

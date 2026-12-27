@@ -440,6 +440,10 @@ fn keeping_both_saves_beside_the_changed_file_under_a_free_name() {
     assert_eq!(fs::read_to_string(&path).unwrap(), "Theirs, longer");
     assert_eq!(fs::read_to_string(d.doc("Trip letter (my version).txt")).unwrap(), "Older copy");
     assert!(fs::read_to_string(&copy).unwrap().contains("Mine First"));
+    assert_eq!(s.path.as_deref(), Some(copy.as_path()), "the document goes on in its own file");
+    look_again(&mut s);
+    assert!(!s.file_changed() && !s.dirty);
+    assert!(!os::is_locked(&path), "theirs is let go of");
 }
 
 #[test]
