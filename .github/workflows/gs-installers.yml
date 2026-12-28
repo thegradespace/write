@@ -1,8 +1,10 @@
-name: Gradespace installers (unsigned, for checking)
+name: Gradespace installers
 
-# Builds the Windows installer and the Linux packages so the renamed packaging is proved by a real
-# build, and keeps them as run artifacts for 7 days. It signs nothing, publishes no release and
-# uses no secrets.
+# Builds the Windows installer and the Linux packages, and keeps them as run artifacts for 7 days.
+# It publishes no release. The `windows` job compiles without any secret; `windows-signed` then signs
+# what it built as GRADESPACE LTD. The signing key lives in the `windows-signing` environment, which
+# only this branch can open, never in repository secrets: upstream's release.yml passes repository
+# secrets of the same names to a workflow outside this account.
 on:
   push:
     branches: [gradespace]
@@ -53,6 +55,84 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gradespace-write-windows-x64-unsigned
+          path: dist/release/*
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64-programs
+          # The repository root keeps the paths; NOTICE is only there to pin that root.
+          path: |
+            NOTICE
+            target/x86_64-pc-windows-msvc/release/wordcraft.exe
+            target/x86_64-pc-windows-msvc/release/wordcraft-cli.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  # Compiles nothing and uses only GitHub's own actions, so no outside code runs beside the key.
+  windows-signed:
+    name: Signed Windows installer (x64)
+    needs: windows
+    runs-on: windows-latest
+    environment: windows-signing
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64-programs
+      - name: Install WiX and the extensions the installer names
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed.' }
+          $policy = Get-Content -Raw -LiteralPath packaging/windows/install-policy.json | ConvertFrom-Json
+          foreach ($extension in @($policy.extensions)) {
+            wix extension add -g "WixToolset.$extension.wixext/5.0.2"
+            if ($LASTEXITCODE -ne 0) { throw "WiX extension $extension installation failed." }
+          }
+      - name: Sign the programs
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: https://neu.codesigning.azure.net/
+          AZURE_SIGNING_ACCOUNT: gradespace-signing
+          AZURE_CERT_PROFILE: gradespace-ide
+        run: ./packaging/windows/sign.ps1 -Required target/x86_64-pc-windows-msvc/release/wordcraft.exe target/x86_64-pc-windows-msvc/release/wordcraft-cli.exe
+      # No key here: package.ps1 warns that it leaves the files as they are, already signed.
+      - name: Build the installer and the portable zip around the signed programs
+        run: ./packaging/windows/package.ps1 -Arch x64 -SkipBuild
+      - name: Sign the installer
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: https://neu.codesigning.azure.net/
+          AZURE_SIGNING_ACCOUNT: gradespace-signing
+          AZURE_CERT_PROFILE: gradespace-ide
+        run: ./packaging/windows/sign.ps1 -Required (Get-Item dist/release/*.msi).FullName
+      - name: Check every signature, its owner and its timestamp
+        run: |
+          Expand-Archive (Get-Item dist/release/*-portable.zip).FullName "$env:RUNNER_TEMP/portable"
+          $msi = (Get-Item dist/release/*.msi).FullName
+          $unpack = Start-Process msiexec -Wait -PassThru -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$env:RUNNER_TEMP\installed`""
+          if ($unpack.ExitCode -ne 0) { throw "Could not unpack the installer: $($unpack.ExitCode)" }
+          $files = @(Get-Item $msi) + @(Get-ChildItem "$env:RUNNER_TEMP/portable", "$env:RUNNER_TEMP/installed" -Recurse -Filter *.exe)
+          if ($files.Count -ne 5) { throw "Expected the installer and two copies of two programs, found $($files.Count)" }
+          foreach ($file in $files) {
+            $s = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($s.Status -ne 'Valid') { throw "$($file.Name): signature is $($s.Status)" }
+            if ($s.SignerCertificate.Subject -notmatch '(^|, )CN=GRADESPACE LTD(,|$)') { throw "$($file.Name): signed by $($s.SignerCertificate.Subject)" }
+            if (-not $s.TimeStamperCertificate) { throw "$($file.Name): no timestamp" }
+            Write-Output "ok $($file.FullName)"
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gradespace-write-windows-x64-signed
           path: dist/release/*
           retention-days: 7
 
