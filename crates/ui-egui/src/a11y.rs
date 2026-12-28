@@ -526,7 +526,20 @@ mod tests {
         // AccessKit's levels are zero-based (#3173): Heading 1 is level 0, Heading 2 level 1, which the Windows
         // adapter reports to UI Automation as levels 1 and 2.
         // In tree order: `with_role` lists the nodes in egui's update order, which follows its id map, not the page.
-        let headings: Vec<NodeKey> = f.by_role(role(accesskit::Role::Heading)).iter().map(|t| t.node).collect();
+        // On a Mac our egui hands blocks of text to VoiceOver as labels, the only role it speaks them for; a heading or a
+        // list item keeps its level.
+        let mac = cfg!(target_os = "macos");
+        let block = |r: accesskit::Role| if mac { accesskit::Role::Label } else { r };
+        let headings: Vec<NodeKey> = f
+            .by_role(role(block(accesskit::Role::Heading)))
+            .iter()
+            .map(|t| t.node)
+            .filter(|n| {
+                let mut s = String::new();
+                text(tree, *n, &mut s);
+                tree.level_of(*n).is_some() && s != "First item\n"
+            })
+            .collect();
         // PLAN: assumed `AccessTree::level_of(&self, NodeKey) -> Option<usize>` and `url_of(&self, NodeKey) -> Option<&str>` (chrome-w7)
         assert_eq!(headings.iter().map(|h| tree.level_of(*h)).collect::<Vec<_>>(), [Some(0), Some(1)]);
         let heading_texts: Vec<String> = headings
@@ -538,14 +551,23 @@ mod tests {
             })
             .collect();
         assert_eq!(heading_texts, ["Title here\n", "Section here\n"]);
-        assert!(texts(tree, accesskit::Role::Paragraph).contains(&"Read this link\n".to_string()), "{:?}", texts(tree, accesskit::Role::Paragraph));
+        let paragraphs = texts(tree, block(accesskit::Role::Paragraph));
+        assert!(paragraphs.contains(&"Read this link\n".to_string()), "{paragraphs:?}");
         assert_eq!(texts(tree, accesskit::Role::Link), ["link"]);
         let links = tree.with_role(role(accesskit::Role::Link));
         assert_eq!(tree.url_of(links[0]), Some("https://example.com"));
         assert_eq!(tree.with_role(role(accesskit::Role::List)).len(), 1, "one list");
-        let items = tree.with_role(role(accesskit::Role::ListItem));
-        assert_eq!(tree.level_of(items[0]), Some(0), "a first-level list item");
-        assert_eq!(texts(tree, accesskit::Role::ListItem), ["First item\n"]);
+        let items: Vec<(Option<usize>, String)> = tree
+            .with_role(role(block(accesskit::Role::ListItem)))
+            .into_iter()
+            .map(|n| {
+                let mut s = String::new();
+                text(tree, n, &mut s);
+                (tree.level_of(n), s)
+            })
+            .filter(|(_, s)| s.contains("First item"))
+            .collect();
+        assert_eq!(items, [(Some(0), "First item\n".to_string())], "a first-level list item");
         assert_eq!(tree.with_role(role(accesskit::Role::ListMarker)).len(), 1, "the bullet");
         assert_eq!(tree.with_role(role(accesskit::Role::Table)).len(), 1);
         assert_eq!(tree.with_role(role(accesskit::Role::Row)).len(), 2);

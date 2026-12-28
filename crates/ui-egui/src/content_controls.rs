@@ -443,7 +443,9 @@ mod tests {
 
     /// Whether the page has the keyboard, for the framework and in the access tree a screen reader reads.
     fn page_focused(h: &egui_kittest::Harness<'static, WordApp>) -> bool {
-        let document = egui_kittest::kittest::By::new().role(egui::accesskit::Role::Canvas).label("Document");
+        // On a Mac our egui hands the page to VoiceOver as a text area, so that its text is spoken.
+        let role = if cfg!(target_os = "macos") { egui::accesskit::Role::MultilineTextInput } else { egui::accesskit::Role::Canvas };
+        let document = egui_kittest::kittest::By::new().role(role).label("Document");
         h.state().canvas.focused(&h.ctx) && h.query_all(document).any(|n| n.is_focused())
     }
 
