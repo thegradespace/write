@@ -17,6 +17,7 @@ use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _
 use craft::ui::display::{Shade, Spinner, Text};
 use craft::ui::layout_components::Row;
 use craft::ui::notices::Notice;
+use craft::ui::primitives::SubmitKey;
 use craft::ui::runtime::env::Label;
 use craft::ui::sections::Section;
 use craft::ui::text::TextField;
@@ -342,8 +343,10 @@ pub struct AssistantPrefs {
     pub mode: Mode,
     /// The coach's tone.
     pub tone: Tone,
-    /// Show what will be sent, and wait for Send, before every request.
-    pub ask_first: bool,
+    /// Show what will be sent, and wait for Send, before every request and not only the first.
+    pub ask_every_time: bool,
+    /// The services the writer has said yes to, by [`slot`]: each is asked about once.
+    pub agreed: [bool; 2],
     /// Keep the kinds of problem the coach finds, on this computer, and send their counts with
     /// each read so it can tell what keeps coming back.
     pub remember: bool,
@@ -351,7 +354,21 @@ pub struct AssistantPrefs {
 
 impl Default for AssistantPrefs {
     fn default() -> Self {
-        Self { provider: Provider::default(), mode: Mode::default(), tone: Tone::default(), ask_first: true, remember: true }
+        Self {
+            provider: Provider::default(),
+            mode: Mode::default(),
+            tone: Tone::default(),
+            ask_every_time: false,
+            agreed: [false; 2],
+            remember: true,
+        }
+    }
+}
+
+impl AssistantPrefs {
+    /// Whether a request to the chosen service waits for Send.
+    fn asks(&self) -> bool {
+        self.ask_every_time || !self.agreed[slot(self.provider)]
     }
 }
 
@@ -498,7 +515,7 @@ pub(crate) fn ask(app: &mut WordApp, task: Task, ctx: Option<&egui::Context>) {
         request.history = history(app);
     }
     let planned = Planned { request, scope, provider: app.ui.assistant.provider, test: false, document };
-    if app.ui.assistant.ask_first {
+    if app.ui.assistant.asks() {
         app.assistant.planned = Some(planned);
     } else {
         send(app, planned, ctx);
@@ -519,7 +536,7 @@ pub(crate) fn plan_pack(app: &mut WordApp, ctx: Option<&egui::Context>) {
     let document = app.session.document_id();
     let request = Request::new(Task::LessonPack { topic, audience }, "");
     let planned = Planned { request, scope: Scope::Document, provider: app.ui.assistant.provider, test: false, document };
-    if app.ui.assistant.ask_first {
+    if app.ui.assistant.asks() {
         app.assistant.planned = Some(planned);
     } else {
         send(app, planned, ctx);
@@ -566,16 +583,17 @@ pub(crate) fn retone(app: &mut WordApp, ctx: Option<&egui::Context>) {
     let (document, scope) = st.about.clone().unwrap_or((app.session.document_id(), Scope::Document));
     let task = Task::Retone { tone: app.ui.assistant.tone, fixes };
     let planned = Planned { request: Request::new(task, text), scope, provider: app.ui.assistant.provider, test: false, document };
-    if app.ui.assistant.ask_first {
+    if app.ui.assistant.asks() {
         app.assistant.planned = Some(planned);
     } else {
         send(app, planned, ctx);
     }
 }
 
-/// Send, on the question the pane shows before a request.
+/// Send, on the question the pane shows before a request. That service is not asked about again.
 pub(crate) fn confirm(app: &mut WordApp, ctx: Option<&egui::Context>) {
     if let Some(planned) = app.assistant.planned.take() {
+        app.ui.assistant.agreed[slot(planned.provider)] = true;
         send(app, planned, ctx);
     }
 }
@@ -1181,7 +1199,12 @@ fn ready_to_send(app: &mut WordApp, ui: &mut Ui) {
                 go = Some(false);
             }
         });
-        Text::new(tl!("You can stop asking first in Options > Assistant.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
+        let after = if app.ui.assistant.ask_every_time {
+            tl!("You can stop asking every time in Options > Assistant.").to_string()
+        } else {
+            fmt(tl!("You are asked this once. After that, requests go to {provider} straight away."), &[("provider", planned.provider.label())])
+        };
+        Text::new(after).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
     });
     match go {
         Some(true) => confirm(app, Some(ui.ctx())),
@@ -1219,14 +1242,18 @@ fn assist(app: &mut WordApp, ui: &mut Ui) {
             task = Some(Task::Plainer);
         }
     });
-    TextField::new(label(tl!("Tell it what to do, or ask a question")), Bind::bound(&mut app.assistant.input))
+    let field = TextField::new(label(tl!("Tell it what to do, or ask a question")), Bind::bound(&mut app.assistant.input))
         .placeholder(label(tl!("For example: is this ready to send? Or: write a thank-you letter")))
         .lines(3)
         .wraps()
+        .submits()
+        .submit_key(SubmitKey::Enter)
         .sizing(Sizing::FillWidth)
         .show(ui);
     let typed = !app.assistant.input.trim().is_empty();
-    let go_clicked = Button::new(tl!("Go")).variant(Variant::PRIMARY).enabled(!busy && typed).show(ui).clicked();
+    let clicked = Button::new(tl!("Go")).variant(Variant::PRIMARY).enabled(!busy && typed).show(ui).clicked();
+    let go_clicked = clicked || (field.submitted && !busy && typed);
+    Text::new(tl!("Enter sends it. Shift+Enter starts a new line.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
     Text::new(tl!("Reads the whole document, or only the part you select. Nothing in it changes until you accept or insert."))
         .role(TypeRole::Caption)
         .shade(Shade::Faint)
@@ -1834,14 +1861,21 @@ fn grow(app: &mut WordApp, ui: &mut Ui) {
         .shade(Shade::Faint)
         .show(ui);
     Text::new(question).role(TypeRole::BodyStrong).show(ui);
-    TextField::new(label(tl!("Your answer")), Bind::bound(&mut app.assistant.grow.answer)).lines(3).wraps().sizing(Sizing::FillWidth).show(ui);
+    let field = TextField::new(label(tl!("Your answer")), Bind::bound(&mut app.assistant.grow.answer))
+        .lines(3)
+        .wraps()
+        .submits()
+        .submit_key(SubmitKey::Enter)
+        .sizing(Sizing::FillWidth)
+        .show(ui);
     let mut step = None;
     let answered = !app.assistant.grow.answer.trim().is_empty();
     Row::new().show(ui, |ui, _| {
         if Button::new(tl!("Skip")).enabled(!busy).show(ui).clicked() {
             step = Some(false);
         }
-        if Button::new(tl!("Add to outline")).enabled(!busy && answered).show(ui).clicked() {
+        let clicked = Button::new(tl!("Add to outline")).enabled(!busy && answered).show(ui).clicked();
+        if clicked || (field.submitted && !busy && answered) {
             step = Some(true);
         }
     });
@@ -1854,14 +1888,17 @@ fn grow(app: &mut WordApp, ui: &mut Ui) {
 
 fn idea_bank(app: &mut WordApp, ui: &mut Ui) {
     Text::new(tl!("Nothing here is written for you.")).role(TypeRole::Caption).shade(Shade::Faint).show(ui);
-    TextField::new(label(tl!("New idea")), Bind::bound(&mut app.assistant.idea))
+    let field = TextField::new(label(tl!("New idea")), Bind::bound(&mut app.assistant.idea))
         .placeholder(label(tl!("Type a thought, a line you overheard, a memory...")))
         .lines(3)
         .wraps()
+        .submits()
+        .submit_key(SubmitKey::Enter)
         .sizing(Sizing::FillWidth)
         .show(ui);
     let typed = app.assistant.idea.trim().to_owned();
-    if Button::new(tl!("Add idea")).enabled(!typed.is_empty()).show(ui).clicked() {
+    let clicked = Button::new(tl!("Add idea")).enabled(!typed.is_empty()).show(ui).clicked();
+    if clicked || (field.submitted && !typed.is_empty()) {
         add_idea(app, &typed);
     }
     let listed: Vec<ideas::Idea> = bank(app).map(|b| b.list().to_vec()).unwrap_or_default();
@@ -1905,8 +1942,10 @@ pub(crate) fn options_page(app: &mut WordApp, ui: &mut Ui) -> bool {
     }
     let mut changed = false;
     Text::new(tl!("Choose who answers. The assistant is off until one of these is connected.")).show(ui);
-    if let Some(on) = Checkbox::new(Bind::given(app.ui.assistant.ask_first)).label(tl!("Ask before anything is sent")).show(ui).value().copied() {
-        app.ui.assistant.ask_first = on;
+    if let Some(on) =
+        Checkbox::new(Bind::given(app.ui.assistant.ask_every_time)).label(tl!("Ask every time before anything is sent")).show(ui).value().copied()
+    {
+        app.ui.assistant.ask_every_time = on;
         changed = true;
     }
     if let Some(on) =
@@ -2025,6 +2064,7 @@ pub(crate) fn remove_key(app: &mut WordApp, provider: Provider) {
     if let Err(error) = app.assistant.keys.remove(provider) {
         app.assistant.message = Some(error);
     }
+    app.ui.assistant.agreed[slot(provider)] = false;
     app.assistant.test_result = None;
     refresh_saved(app);
 }

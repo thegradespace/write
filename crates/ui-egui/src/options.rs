@@ -293,9 +293,9 @@ impl<'a> OptionsModel<'a> {
                 ("accessibility.readAloudSpeed", Float(f64::from(default_of(&self.app.session.read_aloud).rate()))),
                 ("accessibility.skipCitations", Bool(default_of(&self.app.session.read_aloud).skip_citations)),
             ],
-            // Reset puts back the question before sending and Claude; saved keys are kept.
+            // Reset puts back asking once and Claude; saved keys are kept.
             "assistant" => vec![
-                ("assistant.askFirst", Bool(true)),
+                ("assistant.askEveryTime", Bool(false)),
                 ("assistant.coachRemembers", Bool(true)),
                 ("assistant.provider", Choice("claude".to_string())),
             ],
@@ -677,7 +677,7 @@ impl PreferencesModel for OptionsModel<'_> {
             ("general.paperColor", Choice(c)) => self.run("view.paperColor", json!({"value": c})),
             ("general.textSmoothing", Choice(c)) => self.run("view.textSmoothing", json!({"value": c})),
             ("general.miniToolbar", Bool(v)) => self.app.ui.mini_toolbar = v,
-            ("assistant.askFirst", Bool(v)) => self.app.ui.assistant.ask_first = v,
+            ("assistant.askEveryTime", Bool(v)) => self.app.ui.assistant.ask_every_time = v,
             ("assistant.coachRemembers", Bool(v)) => self.app.ui.assistant.remember = v,
             ("assistant.provider", Choice(c)) => {
                 self.app.ui.assistant.provider =

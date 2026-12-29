@@ -60,7 +60,7 @@ const FIXES: &str = r#"[{"title":"Opening","note":"Say why it matters first.","q
 #[test]
 fn nothing_is_sent_before_send() {
     let (mut a, service) = app_with("I will recieve the parcel tomorrow.", CHECK);
-    assert!(a.ui.assistant.ask_first, "asking first is the default");
+    assert_eq!(a.ui.assistant.agreed, [false; 2], "nobody has said yes yet");
     assistant::ask(&mut a, Task::Check, None);
     assert_eq!(a.assistant.sent, 0);
     assert!(a.assistant.running.is_none() && a.assistant.planned.is_some(), "the request waits for Send");
@@ -85,7 +85,7 @@ fn nothing_is_sent_before_send() {
 fn an_accepted_suggestion_changes_the_text_and_one_undo_restores_it() {
     let before = "I will recieve the parcel tomorrow.";
     let (mut a, _) = app_with(before, CHECK);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     assistant::ask(&mut a, Task::Check, None);
     settle(&mut a);
     assert!(matches!(a.assistant.cards.as_slice(), [Card::Suggestion(s)] if s.replacement == "receive"), "{:?}", a.assistant.cards);
@@ -101,7 +101,7 @@ fn an_accepted_suggestion_changes_the_text_and_one_undo_restores_it() {
 #[test]
 fn accepting_after_the_text_changed_does_nothing_and_says_so() {
     let (mut a, _) = app_with("I will recieve the parcel tomorrow.", CHECK);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     assistant::ask(&mut a, Task::Check, None);
     settle(&mut a);
     // The writer fixes the word by hand before pressing Accept.
@@ -118,7 +118,7 @@ fn accepting_after_the_text_changed_does_nothing_and_says_so() {
 #[test]
 fn a_coach_fix_becomes_a_comment_and_the_text_stays_as_it_was() {
     let (mut a, service) = app_with("I will recieve the parcel tomorrow.", FIXES);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a.ui.assistant.mode = Mode::Coach;
     let before = text(&mut a);
     assistant::ask(&mut a, Task::Feedback(Tone::Harsh), None);
@@ -159,7 +159,7 @@ fn the_key_is_never_in_the_saved_settings() {
 fn with_no_key_the_pane_points_at_options_and_sends_nothing() {
     let mut a = app();
     a.run("text.insert", json!({"text": "Some words."})).unwrap();
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     assistant::ask(&mut a, Task::Check, None);
     assert_eq!(a.assistant.sent, 0);
     assert_eq!(a.assistant.error, Some(Error::NoKey));
@@ -177,7 +177,7 @@ fn with_no_key_the_pane_points_at_options_and_sends_nothing() {
 #[test]
 fn shorten_needs_a_selection() {
     let (mut a, _) = app_with("One long sentence that could be shorter.", "Shorter.");
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     assistant::ask(&mut a, Task::Shorten, None);
     assert_eq!(a.assistant.sent, 0);
     assert_eq!(a.assistant.message.as_deref(), Some("Select the text to rewrite first."));
@@ -197,7 +197,7 @@ fn shorten_needs_a_selection() {
 #[test]
 fn an_answer_for_another_document_is_dropped() {
     let (mut a, _) = app_with("I will recieve the parcel tomorrow.", CHECK);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     assistant::ask(&mut a, Task::Check, None);
     a.run("file.new", json!({})).unwrap();
     settle(&mut a);
@@ -216,7 +216,7 @@ const LIVE: [(&str, &str); 3] = [
 fn app_with_paragraphs(sample: &str, reply: &str) -> WordApp {
     let (mut a, _) = app_with("", reply);
     a.run("text.insert", json!({"text": sample.trim_end(), "raw": true, "paragraphs": true})).unwrap();
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a
 }
 
@@ -291,15 +291,15 @@ fn the_question_before_sending_says_what_leaves_and_counts_all_of_it() {
 }
 
 #[test]
-fn reset_on_the_assistant_page_puts_back_the_question_and_keeps_the_key() {
+fn reset_on_the_assistant_page_puts_back_asking_once_and_keeps_the_key() {
     let (mut a, _) = app_with("Text.", CHECK);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.ask_every_time = true;
     a.ui.assistant.provider = Provider::OpenAi;
     {
         use craft::ui::patterns::preferences::PreferencesModel as _;
         crate::options::OptionsModel::new(&mut a, 1.0, true).reset_page("assistant");
     }
-    assert!(a.ui.assistant.ask_first);
+    assert!(!a.ui.assistant.ask_every_time);
     assert_eq!(a.ui.assistant.provider, Provider::Claude);
     assert!(a.assistant.keys.read(Provider::Claude).unwrap().is_some(), "the saved key stays");
 }
@@ -314,7 +314,7 @@ const TEH: &str = r#"[{"kind":"spelling","original":"teh","replacement":"the","w
 fn a_suggestion_changes_the_words_in_what_was_sent_not_an_earlier_copy() {
     let (mut a, _) = app_with("", TEH);
     a.run("text.insert", json!({"text": "Keep teh first. Fix teh second.", "raw": true})).unwrap();
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     // Only the second sentence is sent.
     select(&mut a, 16, 31);
     assert_eq!(a.session.selected_text(), "Fix teh second.");
@@ -327,7 +327,7 @@ fn a_suggestion_changes_the_words_in_what_was_sent_not_an_earlier_copy() {
 #[test]
 fn the_find_dialogs_options_do_not_change_what_a_suggestion_matches_and_are_kept() {
     let (mut a, _) = app_with("I will recieve it.", CHECK);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     // The writer last searched with regular expressions and whole words on.
     a.run("edit.find", json!({"text": "r.c", "regex": true, "wholeWord": true})).unwrap();
     assistant::ask(&mut a, Task::Check, None);
@@ -340,7 +340,7 @@ fn the_find_dialogs_options_do_not_change_what_a_suggestion_matches_and_are_kept
 #[test]
 fn a_suggestion_replaces_its_words_even_when_typing_does_not_replace_a_selection() {
     let (mut a, _) = app_with("I will recieve it.", CHECK);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a.session.prefs.typing_replaces_selection = false;
     assistant::ask(&mut a, Task::Check, None);
     settle(&mut a);
@@ -366,7 +366,7 @@ fn answers_about_one_document_never_land_in_another() {
 
     // Cards on show from another document are forgotten, and Accept does nothing.
     let (mut a, _) = app_with("I will recieve it.", CHECK);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     assistant::ask(&mut a, Task::Check, None);
     settle(&mut a);
     a.run("file.new", json!({})).unwrap();
@@ -381,7 +381,7 @@ fn accept_all_and_insert_below_are_one_undo_step_each() {
     let two = r#"[{"kind":"spelling","original":"recieve","replacement":"receive","why":"Spelling."},
 {"kind":"spelling","original":"tomorow","replacement":"tomorrow","why":"Spelling."}]"#;
     let (mut a, _) = app_with("I will recieve it tomorow.", two);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     let before = text(&mut a);
     assistant::ask(&mut a, Task::Check, None);
     settle(&mut a);
@@ -392,7 +392,7 @@ fn accept_all_and_insert_below_are_one_undo_step_each() {
 
     // Add to outline puts the answer below as a new paragraph; one undo leaves no blank line.
     let (mut a, _) = app_with("Opening line.", r#"{"question":"Who is it for?"}"#);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     let before = text(&mut a);
     a.assistant.grow.question = Some("Who is it for?".into());
     a.assistant.grow.answer = "Parents of Year 9.".into();
@@ -405,7 +405,7 @@ fn accept_all_and_insert_below_are_one_undo_step_each() {
 #[test]
 fn a_coach_note_whose_words_are_gone_is_not_pinned_elsewhere() {
     let (mut a, _) = app_with("I will recieve the parcel tomorrow.", FIXES);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     assistant::ask(&mut a, Task::Feedback(Tone::Calm), None);
     settle(&mut a);
     a.run("select.all", json!({})).unwrap();
@@ -420,7 +420,7 @@ fn a_coach_note_whose_words_are_gone_is_not_pinned_elsewhere() {
 #[test]
 fn changing_the_tone_rewords_the_same_notes_and_sends_only_the_notes() {
     let (mut a, service) = app_with("I will recieve the parcel tomorrow.", FIXES);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a.ui.assistant.mode = Mode::Coach;
     a.ui.assistant.tone = Tone::Calm;
     assistant::ask(&mut a, Task::Feedback(Tone::Calm), None);
@@ -501,7 +501,7 @@ const READY: &str = r#"<answer>Not yet. It needs two corrections first.</answer>
 fn asking_if_a_letter_is_ready_brings_the_corrections_and_never_puts_the_answer_in_it() {
     let (mut a, service) = three_paragraphs(READY);
     a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     caret_in(&mut a, 0, 3);
     let before = text(&mut a);
     a.assistant.input = "can this be sent as is? or any corrections?".into();
@@ -531,7 +531,7 @@ fn asking_if_a_letter_is_ready_brings_the_corrections_and_never_puts_the_answer_
 fn a_rewrite_is_offered_line_by_line_and_the_writer_can_keep_a_line() {
     let (mut a, _) = three_paragraphs("<answer>Warmer.</answer><rewrite>Dearest Sam,\nI will recieve teh parcel.\nAll my love.</rewrite>");
     a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a.assistant.input = "make it warmer".into();
     assistant::go(&mut a, None);
     settle(&mut a);
@@ -567,7 +567,7 @@ fn optional_ideas_are_folded_and_left_out_of_accept_all() {
 {"kind":"spelling","original":"teh","replacement":"the","why":"x"},{"kind":"optional","original":"Best wishes","replacement":"With love","why":"x"}]</changes>"#;
     let (mut a, _) = three_paragraphs(reply);
     a.run("ui.dialog", json!({"name": "assistant", "mode": "assist"})).unwrap();
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a.assistant.input = "any corrections?".into();
     assistant::go(&mut a, None);
     settle(&mut a);
@@ -591,7 +591,7 @@ fn every_correction_in_a_selection_can_be_accepted_when_the_text_grows() {
     for backwards in [false, true] {
         let (mut a, _) = app_with("", reply);
         a.run("text.insert", json!({"text": "Keep this. A parcel comes tomorow Keep that.", "raw": true})).unwrap();
-        a.ui.assistant.ask_first = false;
+        a.ui.assistant.agreed = [true; 2];
         if backwards {
             select(&mut a, 33, 11)
         } else {
@@ -622,7 +622,7 @@ fn the_question_before_sending_says_the_whole_document_goes_and_counts_the_instr
 fn a_correction_that_does_not_fit_is_said_not_hidden() {
     let (mut a, _) =
         three_paragraphs(r#"<answer>One.</answer><changes>[{"kind":"edit","original":"not there","replacement":"x","why":"?"}]</changes>"#);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a.assistant.input = "correct this".into();
     assistant::go(&mut a, None);
     settle(&mut a);
@@ -633,7 +633,7 @@ fn a_correction_that_does_not_fit_is_said_not_hidden() {
 fn a_request_about_the_whole_document_rewrites_all_of_it() {
     let reply = "<rewrite>Dear Sam, I will receive the parcel.\nBest wishes.</rewrite>";
     let (mut a, service) = three_paragraphs(reply);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     caret_in(&mut a, 0, 0);
     let before = text(&mut a);
     a.assistant.input = "correct the whole thing".into();
@@ -650,7 +650,7 @@ fn a_request_about_the_whole_document_rewrites_all_of_it() {
 #[test]
 fn a_rewrite_whose_text_moved_on_is_refused_and_says_so() {
     let (mut a, _) = three_paragraphs(WHOLE);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     caret_in(&mut a, 1, 0);
     a.assistant.input = "correct this".into();
     assistant::go(&mut a, None);
@@ -668,7 +668,7 @@ fn a_rewrite_whose_text_moved_on_is_refused_and_says_so() {
 #[test]
 fn a_question_with_nothing_selected_is_answered_about_the_whole_document() {
     let (mut a, service) = three_paragraphs("<answer>Sam.</answer>");
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     caret_in(&mut a, 1, 0);
     let before = text(&mut a);
     a.assistant.input = "who is the letter to?".into();
@@ -682,7 +682,7 @@ fn a_question_with_nothing_selected_is_answered_about_the_whole_document() {
 #[test]
 fn a_rewrite_that_changes_nothing_shows_no_card() {
     let (mut a, _) = three_paragraphs("<rewrite>Dear Sam,\nI will recieve teh parcel.\nBest wishes.</rewrite>");
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     caret_in(&mut a, 2, 0);
     a.assistant.input = "correct this".into();
     assistant::go(&mut a, None);
@@ -695,7 +695,7 @@ fn a_rewrite_that_changes_nothing_shows_no_card() {
 #[test]
 fn a_document_with_a_table_is_corrected_in_places() {
     let (mut a, service) = three_paragraphs(READY);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
     a.assistant.input = "correct the whole document".into();
     assistant::go(&mut a, None);
@@ -740,7 +740,7 @@ const KINDS: &str = r#"[{"title":"Opening","note":"Say why it matters first.","q
 #[test]
 fn the_coach_remembers_kinds_sends_only_counts_and_shows_progress() {
     let (mut a, service) = app_with("I will recieve the parcel tomorrow.", KINDS);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a.ui.assistant.mode = Mode::Coach;
     assistant::ask(&mut a, Task::Feedback(Tone::Balanced), None);
     settle(&mut a);
@@ -773,7 +773,7 @@ fn the_coach_remembers_kinds_sends_only_counts_and_shows_progress() {
 #[test]
 fn with_memory_off_nothing_is_kept_or_sent_and_forget_clears_it() {
     let (mut a, service) = app_with("I will recieve the parcel tomorrow.", KINDS);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     assistant::ask(&mut a, Task::Feedback(Tone::Balanced), None);
     settle(&mut a);
     assert_eq!(a.assistant.memory.as_ref().map(|m| m.reads().len()), Some(1));
@@ -788,7 +788,7 @@ fn with_memory_off_nothing_is_kept_or_sent_and_forget_clears_it() {
     assert!(!service.systems.lock().unwrap()[2].contains("earlier reads"), "forgotten reads are not counted");
 
     // The question before sending says counts go with a read that has history.
-    a.ui.assistant.ask_first = true;
+    a.ui.assistant.ask_every_time = true;
     assistant::ask(&mut a, Task::Feedback(Tone::Balanced), None);
     let planned = a.assistant.planned.clone().expect("waiting for Send");
     assert!(assistant::sending(&planned).contains("counts of the kinds of problem"), "{}", assistant::sending(&planned));
@@ -846,7 +846,7 @@ fn a_lesson_pack_sends_only_the_topic_and_saves_three_files() {
 #[test]
 fn the_lesson_pack_card_shows_the_plan_and_where_it_was_saved() {
     let (mut a, _) = app_with("Notes.", PACK);
-    a.ui.assistant.ask_first = false;
+    a.ui.assistant.agreed = [true; 2];
     a.assistant.lesson_topic = "Rivers".into();
     assistant::plan_pack(&mut a, None);
     settle(&mut a);
@@ -1051,4 +1051,35 @@ fn the_pane_at_rest_does_not_keep_redrawing() {
         }
         assert!(asked < 10, "Assistant open: {open}: {asked} of 60 frames asked for another at once: {causes:#?}");
     }
+}
+
+#[test]
+fn enter_sends_shift_enter_does_not_and_each_service_is_asked_about_once() {
+    let (mut a, service) = app_with("I will recieve the parcel.", CHECK);
+    a.assistant.input = "is this ready".into();
+    let mut h = harness(a);
+    h.run_steps(4);
+    let press = |h: &mut egui_kittest::Harness<'_, WordApp>, modifiers: egui::Modifiers| {
+        h.key_press_modifiers(modifiers, egui::Key::Enter);
+        h.run_steps(3);
+    };
+    h.get_by_label("Tell it what to do, or ask a question").click();
+    h.run_steps(3);
+    press(&mut h, egui::Modifiers::SHIFT);
+    assert!(h.state().assistant.input.contains('\n'), "Shift+Enter starts a new line: {:?}", h.state().assistant.input);
+    assert!(h.state().assistant.planned.is_none(), "Shift+Enter does not send");
+    press(&mut h, egui::Modifiers::NONE);
+    assert!(h.state().assistant.planned.is_some(), "the first request waits for Send");
+    let a = h.state_mut();
+    assistant::confirm(a, None);
+    settle(a);
+    assistant::ask(a, Task::Check, None);
+    assert!(a.assistant.planned.is_none() && a.assistant.running.is_some(), "the next one goes straight away");
+    settle(a);
+    assert_eq!(service.asked.lock().unwrap().len(), 2);
+    a.ui.assistant.provider = Provider::OpenAi;
+    assistant::ask(a, Task::Check, None);
+    assert!(a.assistant.planned.is_some(), "another service is asked about on its own");
+    assistant::remove_key(a, Provider::Claude);
+    assert_eq!(a.ui.assistant.agreed, [false; 2], "removing a key takes the yes back");
 }
