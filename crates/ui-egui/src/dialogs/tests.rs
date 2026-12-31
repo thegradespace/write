@@ -1339,6 +1339,22 @@ fn page_setup_rtl_large_margin_can_be_edited_again_after_blur() {
     assert!(window(&h).width() <= before + 2.0);
 }
 
+/// Every margin box is whole: none runs past the section it stands in or the box beside it, in
+/// both the plain and the mirrored wording.
+#[test]
+fn page_setup_shows_its_margin_boxes_whole() {
+    use egui::accesskit::Role;
+    let mut h = app_harness(app_with("Page"));
+    h.run_steps(2);
+    let id = open_named(&mut h, "pageSetup", json!({}));
+    for (mirrored, names) in [(false, ["Top", "Bottom", "Left", "Right", "Gutter"]), (true, ["Top", "Bottom", "Inside", "Outside", "Gutter"])] {
+        h.state_mut().dialog_host.get_mut_by_id::<PageSetupHost>(id).unwrap().setup.mirrored = mirrored;
+        h.run_steps(4);
+        let boxes = names.map(|n| h.get_by_role_and_label(Role::SpinButton, n).rect());
+        assert!(boxes.iter().all(|b| (b.width() - boxes[4].width()).abs() < 0.6), "{names:?}: {boxes:?}");
+    }
+}
+
 /// #1433: Page Setup's Paper size shows the named size the section has, in either
 /// orientation, and Custom size (None) for anything else.
 #[test]

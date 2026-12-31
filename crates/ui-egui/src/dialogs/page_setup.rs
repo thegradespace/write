@@ -1,6 +1,6 @@
-use craft::pages::ui::PageSetupDialog;
+mod form;
+
 use craft::pages::{DocumentGrid, GridKind, MAX_GRID_COUNT, Margins, Orientation, PageSetup, PageVerticalAlign};
-use craft::ui::contract::Bind;
 use craft::ui::dialog::{DialogId, DialogResult, DialogStack, HeldAnswer, HeldOk, StackDialog, dialog_id};
 use craft::ui::runtime::env::{Label, UnitKind};
 use wordcraft_doc::section::{DocGridType, PageVAlign};
@@ -185,7 +185,7 @@ impl StackDialog for PageSetupHost {
         if self.held.finish().is_some() {
             return Some(DialogResult::Ok(()));
         }
-        let out = PageSetupDialog::new(Bind::bound(&mut self.setup)).unit(self.unit).layout().direction().held(&mut self.held).show(ui);
+        let out = form::show(ui, &mut self.setup, self.unit, &mut self.held);
         out.closed.map(|_| DialogResult::Cancel)
     }
 }
