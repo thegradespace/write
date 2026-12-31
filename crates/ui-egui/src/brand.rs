@@ -96,9 +96,125 @@ pub fn shown(text: &str) -> &str {
     ours
 }
 
+/// Whether English text is shown in British spelling. The app turns it on as it starts; tests read
+/// the sentences as upstream wrote them.
+static BRITISH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Shows the English interface in British spelling from here on.
+pub fn use_british_spelling() {
+    BRITISH.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// American spellings in the interface and ours. The start of a word is enough: "color" covers
+/// "Colors" and "colorful".
+const SPELLINGS: &[(&str, &str)] = &[
+    ("recolor", "recolour"),
+    ("color", "colour"),
+    ("customiz", "customis"),
+    ("personaliz", "personalis"),
+    ("organiz", "organis"),
+    ("capitaliz", "capitalis"),
+    ("recogniz", "recognis"),
+    ("minimiz", "minimis"),
+    ("maximiz", "maximis"),
+    ("synchroniz", "synchronis"),
+    ("optimiz", "optimis"),
+    ("summariz", "summaris"),
+    ("favorite", "favourite"),
+    ("behavior", "behaviour"),
+    ("grayscale", "greyscale"),
+    ("gray", "grey"),
+    ("centimeter", "centimetre"),
+    ("millimeter", "millimetre"),
+    ("centered", "centred"),
+    ("center", "centre"),
+    ("canceled", "cancelled"),
+    ("labeled", "labelled"),
+];
+
+/// One word in British spelling, its capitals kept; `None` when it is spelled the same.
+fn respelled(word: &str) -> Option<String> {
+    let lower = word.to_ascii_lowercase();
+    let (theirs, ours) = SPELLINGS.iter().find(|(theirs, _)| lower.starts_with(theirs))?;
+    let start = word.get(..theirs.len())?;
+    let start = if start.chars().all(|c| c.is_ascii_uppercase()) {
+        ours.to_ascii_uppercase()
+    } else if start.starts_with(|c: char| c.is_ascii_uppercase()) {
+        format!("{}{}", ours.get(..1)?.to_ascii_uppercase(), ours.get(1..)?)
+    } else {
+        (*ours).to_string()
+    };
+    Some(format!("{start}{}", word.get(theirs.len()..)?))
+}
+
+/// `text` in British spelling. A `{name}` stands for a value filled in later and stays as it is,
+/// and so does anything that is not plain words (an address, a command's id).
+pub fn british(text: &str) -> String {
+    if text == "Résumé" {
+        return "CV".to_string();
+    }
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let end = if c == '{' {
+            rest.find('}').map_or(rest.len(), |i| i + 1)
+        } else if c.is_ascii_alphabetic() {
+            rest.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(rest.len())
+        } else {
+            c.len_utf8()
+        };
+        let (word, after) = rest.split_at(end);
+        // "text.color" and "color_name" name something; "Colors." ends a sentence.
+        let joined = |c: Option<char>| matches!(c, Some('_' | '/' | '@' | '\\'));
+        let dotted = after.strip_prefix('.').is_some_and(|a| a.starts_with(|c: char| c.is_ascii_alphanumeric()))
+            || (out.ends_with('.') && !out.ends_with(". ") && out.len() > 1);
+        let plain = c.is_ascii_alphabetic() && !joined(out.chars().last()) && !joined(after.chars().next()) && !dotted;
+        match plain.then(|| respelled(word)).flatten() {
+            Some(ours) => out.push_str(&ours),
+            None => out.push_str(word),
+        }
+        rest = after;
+    }
+    out
+}
+
+/// English interface text as shown: our names, in British spelling once the app asks for it.
+pub fn shown_in_english(text: &str) -> &str {
+    let text = shown(text);
+    if !BRITISH.load(std::sync::atomic::Ordering::Relaxed) || kept_as_written(text) {
+        return text;
+    }
+    static SPELLED: Mutex<Option<HashMap<String, Option<&'static str>>>> = Mutex::new(None);
+    let mut spelled = SPELLED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let spelled = spelled.get_or_insert_with(HashMap::new);
+    if let Some(ours) = spelled.get(text) {
+        return ours.unwrap_or(text);
+    }
+    let ours = british(text);
+    let ours: Option<&'static str> = (ours != text).then(|| &*Box::leak(ours.into_boxed_str()));
+    spelled.insert(text.to_string(), ours);
+    ours.unwrap_or(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn american_spellings_become_british_and_names_of_things_stay() {
+        assert_eq!(british("Résumé"), "CV");
+        assert_eq!(british("Text Highlight Color"), "Text Highlight Colour");
+        assert_eq!(british("Customize the Ribbon\u{2026}"), "Customise the Ribbon\u{2026}");
+        assert_eq!(british("Change\nColors"), "Change\nColours");
+        assert_eq!(british("Recolor a one-color picture. Colors."), "Recolour a one-colour picture. Colours.");
+        assert_eq!(british("Color: {color}"), "Colour: {color}");
+        assert_eq!(british("Center, Centered, CENTER"), "Centre, Centred, CENTRE");
+        assert_eq!(british("Grayscale and Light Gray"), "Greyscale and Light Grey");
+        for same in ["Size", "Resize", "Prize", "format.color", "a/color/b", "color_name", "Text", "État"] {
+            assert_eq!(british(same), same);
+        }
+        assert_eq!(shown_in_english("Font Color"), "Font Color", "only once the app asks for it");
+    }
 
     #[test]
     fn the_gradespace_theme_file_is_valid() {

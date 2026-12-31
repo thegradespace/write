@@ -138,14 +138,27 @@ pub fn sample_document() -> Document {
     d
 }
 
-/// A block-style letter.
-pub fn letter() -> Document {
+/// Puts a template on the paper people of `region` print on.
+pub fn on_paper_of(region: &wordcraft_geom::Region, mut d: Document) -> Document {
+    let (_, w, h) = region.paper();
+    (d.last_section.page_w, d.last_section.page_h) = (w, h);
+    d
+}
+
+/// A block-style letter, its date and address laid out as people of `region` write them.
+pub fn letter(region: &wordcraft_geom::Region) -> Document {
     let mut d = Document::new();
+    // The countries that use Letter paper write the month first in English.
+    let (address, date) = if region.uses_letter() {
+        ("123 Your Street · City, ST 00000 · you@example.com", "MMMM d, yyyy")
+    } else {
+        ("123 Your Street · Town · Postcode · you@example.com", "d MMMM yyyy")
+    };
     let lines: Vec<Paragraph> = vec![
         styled("Your Name", "Title"),
-        para("123 Your Street · City, ST 00000 · you@example.com"),
+        para(address),
         para(""),
-        para(&crate::cmd::insert::format_date("MMMM d, yyyy")),
+        para(&crate::cmd::insert::format_date(date)),
         para(""),
         para("Recipient Name"),
         para("Title, Company"),
@@ -215,10 +228,21 @@ mod tests {
     #[test]
     fn samples_are_valid() {
         assert_eq!(sample_document().word_count(), 361);
-        for d in [sample_document(), letter(), resume(), report()] {
+        for d in [sample_document(), letter(&Default::default()), resume(), report()] {
             assert!(d.word_count() > 5);
             let l = wordcraft_layout::layout(&d, &mut wordcraft_layout::LayoutCache::new(), &Default::default());
             assert!(!l.pages.is_empty());
         }
+    }
+
+    #[test]
+    fn a_british_letter_has_a_british_date_and_a4_paper() {
+        let gb = wordcraft_geom::Region::from_tag("en-GB");
+        let d = on_paper_of(&gb, letter(&gb));
+        assert_eq!((d.last_section.page_w.round(), d.last_section.page_h.round()), (595.0, 842.0));
+        let text = d.plain_text(wordcraft_doc::StoryRef::Body);
+        assert!(!text.contains("ST 00000"), "{text}");
+        assert!(text.contains(&crate::cmd::insert::format_date("d MMMM yyyy")), "{text}");
+        assert!(letter(&wordcraft_geom::Region::from_tag("en-US")).plain_text(wordcraft_doc::StoryRef::Body).contains("City, ST 00000"));
     }
 }

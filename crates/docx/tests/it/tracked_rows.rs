@@ -65,3 +65,51 @@ fn a_table_style_keeps_its_indent_and_inherits_the_margins_it_leaves_out() {
         d = wordcraft_docx::read(&wordcraft_docx::write(&d).unwrap()).unwrap();
     }
 }
+
+const FORMATS: &str = r#"<a:fmtScheme name="Office"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:tint val="67000"/></a:schemeClr></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"/></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"/><a:ln w="12700"/><a:ln w="19050"/></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst><a:outerShdw blurRad="57150" dist="19050" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="63000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme>"#;
+
+/// `bytes` with its theme's format scheme swapped for `formats`.
+fn with_theme(bytes: &[u8], formats: &str) -> Vec<u8> {
+    let mut z = Archive::open(bytes, Limits { max_entries: 1000, max_total_bytes: 1 << 28 }).unwrap();
+    let names: Vec<String> = z.names().map(|n| n.into_owned()).collect();
+    let mut out = craft_zip::Writer::new();
+    for n in names.iter().filter(|n| !n.ends_with('/')) {
+        let mut data = z.read(n, 1 << 27).unwrap().unwrap();
+        if n == "word/theme/theme1.xml" {
+            let xml = String::from_utf8(data).unwrap();
+            let (from, to) = (xml.find("<a:fmtScheme").unwrap(), xml.find("</a:fmtScheme>").unwrap() + "</a:fmtScheme>".len());
+            data = format!("{}{formats}{}", &xml[..from], &xml[to..]).into_bytes();
+        }
+        out.add(n, &data, craft_zip::Compression::Deflated).unwrap();
+    }
+    out.finish().unwrap()
+}
+
+#[test]
+fn a_themes_gradients_and_shadows_survive_two_saves() {
+    let plain = wordcraft_docx::write(&read_body("<w:p><w:r><w:t>x</w:t></w:r></w:p>")).unwrap();
+    assert!(!part(&plain, "word/theme/theme1.xml").contains("outerShdw"));
+    let mut bytes = with_theme(&plain, FORMATS);
+    for _ in 0..2 {
+        let d = wordcraft_docx::read(&bytes).unwrap();
+        let saved = wordcraft_docx::write(&d).unwrap();
+        assert!(part(&saved, "word/theme/theme1.xml").contains(FORMATS));
+        // Every other part is the shared writer's own.
+        assert_eq!(part(&saved, "word/document.xml"), part(&plain, "word/document.xml"));
+        let flat = String::from_utf8(wordcraft_docx::write_flat(&d).unwrap()).unwrap();
+        assert!(flat.contains(FORMATS));
+        bytes = saved;
+    }
+}
+
+/// A picture fill names a relationship the new theme part doesn't have, and another prefix one it doesn't declare.
+#[test]
+fn a_format_scheme_that_cannot_stand_alone_is_left_plain() {
+    let plain = wordcraft_docx::write(&read_body("<w:p/>")).unwrap();
+    for bad in [r#"<a:ln w="6350" r:embed="rId1"/>"#, r#"<x:ln w="6350"/>"#, "<!-- a --><a:ln/>"] {
+        let bytes = with_theme(&plain, &FORMATS.replacen(r#"<a:ln w="6350"/>"#, bad, 1));
+        let Ok(d) = wordcraft_docx::read(&bytes) else { continue };
+        let saved = wordcraft_docx::write(&d).unwrap();
+        assert!(!part(&saved, "word/theme/theme1.xml").contains("outerShdw"), "{bad}");
+    }
+}

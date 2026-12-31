@@ -222,11 +222,13 @@ fn privacy(s: &Session) -> Value {
 /// Open a new document beside the open ones and make it active: a blank one in the saved
 /// proofing language, or the requested template.
 fn new(s: &mut Session, v: &Value) -> CmdResult {
+    use crate::sample::{letter, on_paper_of, report, resume, sample_document};
+    let region = s.region();
     let doc = match p::str(v, "template").unwrap_or("blank") {
-        "sample" => crate::sample::sample_document(),
-        "letter" => crate::sample::letter(),
-        "resume" => crate::sample::resume(),
-        "report" => crate::sample::report(),
+        "sample" => sample_document(),
+        "letter" => on_paper_of(&region, letter(&region)),
+        "resume" => on_paper_of(&region, resume()),
+        "report" => on_paper_of(&region, report()),
         _ => s.normal_document(),
     };
     s.add_document(doc);

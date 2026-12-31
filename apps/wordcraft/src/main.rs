@@ -918,6 +918,7 @@ fn main() -> eframe::Result {
         }
         // PLAN: assumed `wordcraft_ui_egui::ui_fonts` re-exports sh.A10's `app::fonts::ui_fonts` (`mod app` is private; app-hub/shell-w11).
         embed::install(&ctx, spec, &wordcraft_ui_egui::ui_fonts(lang)).map_err(|e| format!("the runtime could not be installed: {e}"))?;
+        wordcraft_ui_egui::brand::use_british_spelling();
         // The system region picks the new document's paper, the units and the decimal
         // separator (#838).
         let region = region::system();

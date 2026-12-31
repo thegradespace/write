@@ -12064,7 +12064,7 @@ fn unknown_text_extensions_open_as_text() {
     }
     assert!(crate::io::open_bytes("x.pdf", b"%PDF-1.7\n1 0 obj\n").is_err());
     // A Word document or RTF file with the wrong extension opens by what it holds.
-    let docx = crate::io::save_bytes("x.docx", &crate::sample::letter()).unwrap();
+    let docx = crate::io::save_bytes("x.docx", &crate::sample::letter(&Default::default())).unwrap();
     assert_eq!(lines(&crate::io::open_bytes("letter.bak", &docx).unwrap()), lines(&crate::io::open_bytes("x.docx", &docx).unwrap()));
     let rtf = crate::io::open_bytes("note.tmp", br"{\rtf1\ansi Hello {\b bold}\par}").unwrap();
     assert!(lines(&rtf).starts_with("Hello bold"), "{:?}", lines(&rtf));
@@ -14593,11 +14593,11 @@ fn new_documents_follow_the_region() {
     run(&mut us, "file.options", json!({"units": "centimeters"}));
     assert_eq!(us.format_length(72.0), "2.54 cm");
 
-    // Templates keep their own size; a headless session is en-US; junk is refused or read as en-US.
+    // Templates take the region's paper; a headless session is en-US; junk is refused or read as en-US.
     let mut t = Session::new(wordcraft_doc::Document::new());
     run(&mut t, "file.options", json!({"region": "de-DE"}));
     run(&mut t, "file.new", json!({"template": "letter"}));
-    assert_eq!(t.doc.last_section.page_w, crate::sample::letter().last_section.page_w);
+    assert_eq!(t.doc.last_section.page_w, t.blank_document().last_section.page_w);
     assert_eq!(Session::new(wordcraft_doc::Document::new()).blank_document().last_section.page_w, 612.0);
     assert!(t.run("file.options", &json!({"region": 7})).is_err());
     assert!(t.run("file.options", &json!({"units": "furlongs"})).is_err());

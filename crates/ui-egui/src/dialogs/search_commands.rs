@@ -57,10 +57,10 @@ impl StackDialog for SearchCommandsDialog {
             Some((built, index)) if built == lang => index,
             _ => SearchIndex::new(&view, &self.entries, &Synonyms::of(&view.words::<SearchWords>())),
         };
-        let out = CommandPalette::new(tl!("Search Commands"), &self.entries, &index, Bind::bound(&mut self.open))
+        let palette = CommandPalette::new(tl!("Search Commands"), &self.entries, &index, Bind::bound(&mut self.open))
             .suggested((Label::from(tl!("Suggested")), self.suggested.clone()))
-            .fallback(self.fallback.clone())
-            .show(ui);
+            .fallback(self.fallback.clone());
+        let out = crate::chrome::search::with_readable_highlight(ui, |ui| palette.show(ui));
         self.index = Some((lang, index));
         if let Some(text) = out.fallback {
             return Some(DialogResult::Ok(Some(text)));

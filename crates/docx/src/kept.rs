@@ -5,10 +5,14 @@
 //!   the reader gets, the mark is written as one whose author starts with [`INSERTED`] or
 //!   [`DELETED`], and in the XML the writer makes it is turned back. A row that has both keeps the
 //!   mark and drops the formatting change.
+//! - The theme's format scheme (`a:fmtScheme`, ECMA-376 §20.1.4.1.14): the gradients, lines and
+//!   shadows shapes take from the theme. The shared writer makes a plain one; the file's own is
+//!   carried in the document ([`THEME_FORMATS`]) and put back.
 //! - The sides a table style's `w:tblCellMar` leaves out. The shared reader takes them as 0; Word
 //!   takes them from the style it is based on.
 
 use std::borrow::Cow;
+use std::io::{Cursor, Write as _};
 use std::ops::Range;
 
 use craft_zip::{Archive, Compression, Limits, Writer};
@@ -175,6 +179,89 @@ pub(crate) fn after_writing(bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
     }
     let xml = String::from_utf8(bytes).map_err(|_| "the file is not text")?;
     Ok(show_rows(&xml).unwrap_or(xml).into_bytes())
+}
+
+/// The [`wordcraft_doc::Document::passthrough`] name of the theme's format scheme as read. Names
+/// starting `wordcraft:` are bookkeeping, never a part of the file.
+pub(crate) const THEME_FORMATS: &str = "wordcraft:gradespace.theme.formats";
+/// The longest format scheme carried; Office's own are about 5 KB.
+const MAX_FORMATS: usize = 256 * 1024;
+const FORMATS: &str = "a:fmtScheme";
+
+/// Whether `formats` can stand in a theme the shared writer made, where `a` is the only prefix
+/// declared and no picture is related.
+fn stands_alone(formats: &str) -> bool {
+    if formats.len() > MAX_FORMATS || formats.contains("<!") || formats.contains("<?") {
+        return false;
+    }
+    formats.split('<').skip(1).all(|tag| {
+        let Some(tag) = tag.split('>').next() else { return false };
+        let tag = tag.strip_prefix('/').unwrap_or(tag);
+        // Every second piece between quotes is a value; the others hold the names.
+        tag.starts_with("a:")
+            && !tag.contains('\'')
+            && tag.split('"').step_by(2).all(|names| names.split_whitespace().all(|name| name.starts_with("a:") || !name.contains(':')))
+    })
+}
+
+/// The format scheme of a file's theme, when it can be carried.
+pub(crate) fn theme_formats(bytes: &[u8]) -> Option<Vec<u8>> {
+    let theme = if bytes.starts_with(b"PK") {
+        let mut zip = Archive::open(bytes, Limits { max_entries: 100_000, max_total_bytes: MAX_PART }).ok()?;
+        let name = zip.names().find(|n| n.starts_with("word/theme/theme") && n.ends_with(".xml"))?.into_owned();
+        Cow::Owned(zip.read(&name, 4 * 1024 * 1024).ok()??)
+    } else {
+        Cow::Borrowed(bytes)
+    };
+    let xml = std::str::from_utf8(&theme).ok()?;
+    if !xml.contains("xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"") {
+        return None;
+    }
+    let formats = xml.get(element(xml, FORMATS, 0)?.0)?;
+    stands_alone(formats).then(|| formats.as_bytes().to_vec())
+}
+
+/// `xml` with `formats` in place of its theme's format scheme; `None` when it has none or the same.
+fn with_formats(xml: &str, formats: &str) -> Option<String> {
+    let (range, _) = element(xml, FORMATS, 0)?;
+    let changed = xml.get(range.clone())? != formats;
+    changed.then(|| format!("{}{formats}{}", &xml[..range.start], &xml[range.end..]))
+}
+
+/// Puts the carried format scheme in a file the shared writer made. The file comes back as it was
+/// when that can't be done: a plain theme is a smaller loss than a failed save.
+pub(crate) fn put_theme_formats(bytes: Vec<u8>, formats: &[u8]) -> Vec<u8> {
+    let Ok(formats) = std::str::from_utf8(formats) else { return bytes };
+    if !bytes.starts_with(b"PK") {
+        return match String::from_utf8(bytes) {
+            Ok(xml) => with_formats(&xml, formats).unwrap_or(xml).into_bytes(),
+            Err(e) => e.into_bytes(),
+        };
+    }
+    replace_theme(&bytes, formats).unwrap_or(bytes)
+}
+
+/// The package with its theme part rewritten and every other part copied as it is, still packed.
+fn replace_theme(bytes: &[u8], formats: &str) -> Option<Vec<u8>> {
+    const THEME: &str = "word/theme/theme1.xml";
+    let theme = Archive::open(bytes, Limits { max_entries: 100_000, max_total_bytes: MAX_PART }).ok()?.read(THEME, MAX_PART).ok()??;
+    let theme = with_formats(std::str::from_utf8(&theme).ok()?, formats)?;
+    let mut from = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(bytes.len() + theme.len())));
+    for i in 0..from.len() {
+        let part = from.by_index_raw(i).ok()?;
+        if part.name() == THEME {
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated)
+                .last_modified_time(part.last_modified().unwrap_or_default());
+            drop(part);
+            out.start_file(THEME, options).ok()?;
+            out.write_all(theme.as_bytes()).ok()?;
+        } else {
+            out.raw_copy_file(part).ok()?;
+        }
+    }
+    out.finish().ok().map(Cursor::into_inner)
 }
 
 /// The table styles whose `w:tblCellMar` leaves sides out: the style's id and which of the top,

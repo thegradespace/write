@@ -374,12 +374,18 @@ pub fn t(s: &str) -> &str {
     tr(current(), s)
 }
 
+/// Gradespace Write: `text` with our names, and in English in our spelling.
+fn ours(lang: Lang, text: &str) -> &str {
+    if lang.lang == Lang::EN.lang { crate::brand::shown_in_english(text) } else { crate::brand::shown(text) }
+}
+
 /// A count's wording in the current language: `one` and `other` are the English forms with `{n}`
 /// for the count, and the key of the catalog's `@plural` row, which gives each form the language
 /// has (Russian's 2, 5 and 21 differ).
 pub fn tn(n: u64, one: &str, other: &str) -> String {
     let lang = current();
-    crate::brand::renamed(&lang.i18n().trn(lang.lang, n, one, other))
+    let text = lang.i18n().trn(lang.lang, n, one, other);
+    ours(lang, &text).to_string()
 }
 
 /// `s` in the current language as worded for `context` (`preview`, `template`), falling back to
@@ -391,7 +397,7 @@ pub fn tc<'a>(context: &str, s: &'a str) -> &'a str {
 /// [`tc`] in a given language.
 pub fn trc<'a>(lang: Lang, context: &str, s: &'a str) -> &'a str {
     let s = display_source(s);
-    crate::brand::shown(lang.i18n().tc(lang.lang, context, s))
+    ours(lang, lang.i18n().tc(lang.lang, context, s))
 }
 
 /// `s`'s translation for `context` in the current language, with no fallback to the plain row
@@ -400,14 +406,14 @@ pub fn trc<'a>(lang: Lang, context: &str, s: &'a str) -> &'a str {
 pub fn get<'a>(context: &str, s: &'a str) -> Option<&'a str> {
     let s = display_source(s);
     let lang = current();
-    lang.i18n().get(lang.lang, context, s).map(crate::brand::shown)
+    lang.i18n().get(lang.lang, context, s).map(|text| ours(lang, text))
 }
 
 /// `s` in `lang`; strings without a translation come back unchanged.
 pub fn tr(lang: Lang, s: &str) -> &str {
     let s = display_source(s);
     // Gradespace Write: the one place translated text takes our names (see `brand`).
-    crate::brand::shown(lang.i18n().t(lang.lang, s))
+    ours(lang, lang.i18n().t(lang.lang, s))
 }
 
 /// A style's name as the interface shows it: built-in styles (`Normal`, `Heading 2`, `TOC 3`) in

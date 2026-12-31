@@ -76,36 +76,51 @@ pub fn read_with(bytes: &[u8], opts: &ReadOptions) -> Result<wordcraft_doc::Docu
     let shared = craft_docx::read_with(&kept::before_reading(bytes), &shared_opts)?;
     let mut doc = from_shared_model(shared)?;
     kept::complete_style_margins(&mut doc, &kept::partial_style_margins(bytes));
+    keep_theme_formats(&mut doc, bytes);
     Ok(doc)
 }
 
 /// Read a Word XML file (`.xml`).
 pub fn read_xml(bytes: &[u8]) -> Result<wordcraft_doc::Document, DocxError> {
     let shared = craft_docx::read_xml(&kept::before_reading(bytes))?;
-    from_shared_model(shared)
+    let mut doc = from_shared_model(shared)?;
+    keep_theme_formats(&mut doc, bytes);
+    Ok(doc)
+}
+
+/// Carries the theme's gradients, lines and shadows in the document, for the next save.
+fn keep_theme_formats(doc: &mut wordcraft_doc::Document, bytes: &[u8]) {
+    if let Some(formats) = kept::theme_formats(bytes) {
+        doc.passthrough.insert(kept::THEME_FORMATS.into(), std::sync::Arc::new(formats));
+    }
 }
 
 /// Write a document as `.docx`.
 pub fn write(doc: &wordcraft_doc::Document) -> Result<Vec<u8>, DocxError> {
     let (shared, rows) = model_bridge::to_shared_with_rows(doc)?;
-    finish(craft_docx::write(&shared)?, rows)
+    finish(craft_docx::write(&shared)?, rows, doc)
 }
 
 /// Write a document with a specific package flavor.
 pub fn write_as(doc: &wordcraft_doc::Document, flavor: Flavor) -> Result<Vec<u8>, DocxError> {
     let (shared, rows) = model_bridge::to_shared_with_rows(doc)?;
-    finish(craft_docx::write_as(&shared, flavor)?, rows)
+    finish(craft_docx::write_as(&shared, flavor)?, rows, doc)
 }
 
-/// Puts the tracked table rows back in a written file, when the document has any.
-fn finish(bytes: Vec<u8>, rows: bool) -> Result<Vec<u8>, DocxError> {
-    if rows { kept::after_writing(bytes).map_err(|e| DocxError::Xml(e.into())) } else { Ok(bytes) }
+/// Puts back in a written file what the shared writer drops: the tracked table rows and the theme's
+/// format scheme, when the document has them.
+fn finish(bytes: Vec<u8>, rows: bool, doc: &wordcraft_doc::Document) -> Result<Vec<u8>, DocxError> {
+    let bytes = if rows { kept::after_writing(bytes).map_err(|e| DocxError::Xml(e.into()))? } else { bytes };
+    Ok(match doc.passthrough.get(kept::THEME_FORMATS) {
+        Some(formats) => kept::put_theme_formats(bytes, formats),
+        None => bytes,
+    })
 }
 
 /// Write a document as a Flat OPC XML file.
 pub fn write_flat(doc: &wordcraft_doc::Document) -> Result<Vec<u8>, DocxError> {
     let (shared, rows) = model_bridge::to_shared_with_rows(doc)?;
-    finish(craft_docx::write_flat(&shared)?, rows)
+    finish(craft_docx::write_flat(&shared)?, rows, doc)
 }
 
 /// Write a document as Word 2003 XML.

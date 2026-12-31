@@ -84,6 +84,18 @@ pub(crate) fn is_open(app: &WordApp) -> bool {
     app.chrome.search
 }
 
+/// Runs `show` with a search's picked row on the hover tint. On the accent fill, which menus keep, a result's place
+/// and shortcut stay in the muted ink and can't be read.
+pub(crate) fn with_readable_highlight<R>(ui: &mut Ui, show: impl FnOnce(&mut Ui) -> R) -> R {
+    craft::ui::runtime::env::with_env(
+        ui,
+        |overrides| {
+            overrides.values.set(craft::ui::list::CommandHighlight::Hover);
+        },
+        show,
+    )
+}
+
 /// Shows the search field, and its results while it is open, as the inspected region the keytips badge; returns the
 /// rect it took. `compact` (a narrow window, #5886) shows the magnifier alone, and the search opens as a box over
 /// the window, since the bar has no room for the field.
@@ -107,14 +119,14 @@ pub(super) fn show(app: &mut WordApp, ui: &mut Ui, compact: bool) -> egui::Rect 
         let env = Env::of(ui);
         let view = env.view();
         let cache = SearchCache::for_pass(kept, commands, &view);
-        let out = CommandPalette::new(name.clone(), &cache.entries, &cache.index, Bind::bound(&mut open))
+        let palette = CommandPalette::new(name.clone(), &cache.entries, &cache.index, Bind::bound(&mut open))
             .popup_min_width(SEARCH_POPUP_MIN_WIDTH)
             .face(if compact { PaletteFace::Dialog } else { PaletteFace::InPlace })
             .look(FieldLook::Quiet)
             .placeholder(Label::from(name.clone()))
             .suggested((Label::from(tl!("Suggested").to_string()), suggested))
-            .fallback(WordTemplate::new(tl!("Find “{text}” in the document")))
-            .show(ui);
+            .fallback(WordTemplate::new(tl!("Find “{text}” in the document")));
+        let out = with_readable_highlight(ui, |ui| palette.show(ui));
         (rect.unwrap_or(out.response.rect), out, cache)
     });
     app.search_cache = Some(cache);

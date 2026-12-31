@@ -515,7 +515,9 @@ pub(crate) fn footer_band(ui: &Ui) {
     if band_top >= frame.bottom() - 4.0 {
         return;
     }
-    let band = Rect::from_min_max(pos2(frame.left() + 1.0, band_top), pos2(frame.right() - 1.0, frame.bottom() - 1.0));
+    // The overlay's rect can be wider than the frame drawn (Customise Ribbon), so the band ends with the body's room.
+    let right = frame.right().min(ui.max_rect().right() + pad);
+    let band = Rect::from_min_max(pos2(frame.left() + 1.0, band_top), pos2(right - 1.0, frame.bottom() - 1.0));
     let r = (look.window_radius - 1.0).round().clamp(0.0, 255.0) as u8;
     let painter = ui.ctx().layer_painter(ui.layer_id()).with_clip_rect(frame);
     painter.rect_filled(band, CornerRadius { nw: 0, ne: 0, sw: r, se: r }, look.sunken);

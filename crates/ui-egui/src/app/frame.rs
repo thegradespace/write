@@ -14,14 +14,25 @@ pub(crate) const STATUS_MS: f64 = 6000.0;
 /// How long [`WordApp::status_long`] shows one: a warning that is easy to miss in six seconds.
 const STATUS_LONG_MS: f64 = 20000.0;
 
+/// Whether a reader's error means the file itself is broken: it says so in the terms of the file's
+/// insides, which tell the person who opened it nothing. The log keeps the reader's own words.
+fn says_damaged(error: &str) -> bool {
+    ["not a valid zip package", "malformed XML", "missing part:"].iter().any(|words| error.contains(words))
+}
+
 impl WordApp {
     /// A file that wouldn't open (#1103): log it, and say on the status bar which file and why,
     /// whatever handed it over (the command line, a macOS open event, a drop). Returns the message.
     pub fn report_open_failure(&mut self, path: &str, error: &str) -> String {
         log::warn!("{path}: {error}");
         let dir = crate::chrome::interface_direction();
+        let error = if says_damaged(error) {
+            crate::tl!("the file is damaged or incomplete. It hasn't been changed. Try another copy of it, or a backup.")
+        } else {
+            error
+        };
         let msg = i18n::fmt(crate::tl!("Couldn't open {path}: {error}"), &[("path", &craft::i18n::path(path, dir)), ("error", error)]);
-        self.post_status(msg.clone(), STATUS_MS, Tone::Bad);
+        self.post_status(msg.clone(), STATUS_LONG_MS, Tone::Bad);
         msg
     }
 

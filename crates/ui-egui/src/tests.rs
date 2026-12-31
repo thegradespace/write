@@ -823,7 +823,7 @@ fn a_file_that_wont_open_says_which_file_and_why() {
     let error = a.run("file.open", json!({"path": path})).unwrap_err();
     assert!(error.contains("zip") || error.contains("Word"), "the engine names the cause: {error}");
     let msg = a.report_open_failure(&path, &error);
-    assert!(msg.contains(&path) && msg.contains(&error), "{msg}");
+    assert!(msg.contains(&path) && msg.contains("damaged or incomplete") && !msg.contains("zip"), "{msg}");
     assert_eq!(status_text(&a), Some(msg.as_str()));
 
     let missing = dir.join("gone.docx").to_string_lossy().to_string();

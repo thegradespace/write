@@ -13,7 +13,7 @@
   },
   "shape": {
     "button_radius": 8.0,
-    "radius_offset": { "control": 2.0, "surface": 4.0, "window": 4.0 },
+    "radius_offset": { "control": -1.0, "surface": 4.0, "window": 4.0 },
     "wells": "round"
   },
   "light": {

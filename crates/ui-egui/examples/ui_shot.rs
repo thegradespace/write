@@ -30,6 +30,8 @@ use wordcraft_ui_egui::{Services, WordApp};
 static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn main() {
+    // As the desktop app starts.
+    wordcraft_ui_egui::brand::use_british_spelling();
     let path = std::env::args().nth(1).expect("usage: ui_shot script.jsonl");
     let script = std::fs::read_to_string(&path).expect("read script");
     let (tx, rx) = std::sync::mpsc::channel::<ControlRequest>();
