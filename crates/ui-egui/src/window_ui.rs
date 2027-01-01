@@ -169,6 +169,7 @@ impl WordApp {
             #[cfg(test)]
                 handwriting_in_font_box: _,
             updates_rt: _,
+            support: _,
             font_notice_seen: _,
             font_notices: _,
             packs_rt: _,

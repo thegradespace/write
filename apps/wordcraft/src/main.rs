@@ -977,6 +977,13 @@ fn main() -> eframe::Result {
             app.replace_startup_document(doc);
         }
         app.tell_about_font_downloads();
+        // The card that asks for a star or a tip: one record for all the Gradespace apps.
+        if prefs::enabled()
+            && !nightly
+            && let Some(dir) = wordcraft_control_key::settings_dir()
+        {
+            app.set_support_record(wordcraft_ui_egui::support::shared_record(&dir, &["Gradespace Write", "gradespace-write"]));
+        }
         if prefs::enabled()
             && let Some(dir) = wordcraft_control_key::settings_dir()
         {

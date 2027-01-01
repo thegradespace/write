@@ -251,7 +251,7 @@ MAP = {
     "first": P("skip-back"), "fitOnePage": P("arrows-in"), "focus": P("target"), "folder": P("folder"), "fontMissing": ("coloured", "warning", ORANGE),
     "fontcolor": D("letter A over a red bar"), "fontdialog": P("arrow-square-down-right"), "fonts": P("text-t"), "footer": D(), "footnote": D(),
     "formula": P("function"), "fullScreen": P("corners-out"), "greetingLine": P("hand-waving"), "gridlines": P("grid-nine"),
-    "group": P("bounding-box"), "grow": B("text-t", "up"), "header": D(), "help": P("question"), "hideInk": P("eye-slash"),
+    "group": P("bounding-box"), "grow": B("text-t", "up"), "header": D(), "heart": P("heart"), "help": P("question"), "hideInk": P("eye-slash"),
     "highlight": ("bar", "highlighter", YELLOW), "highlightFields": P("highlighter-circle"), "highlightNoColor": P("highlighter"),
     "homeFolder": P("house"), "hyphenation": D(), "icons": P("smiley"), "immersive": P("book-open-user"), "indent": P("text-indent"),
     "indentLeft": P("align-left-simple"), "indentRight": P("align-right-simple"), "index": P("list-magnifying-glass"), "info": P("info"),

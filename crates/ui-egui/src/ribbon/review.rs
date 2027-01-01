@@ -246,6 +246,11 @@ pub(super) fn help(row: &mut RibbonRow<'_>, _app: &mut WordApp) {
             .icon(IconId::new("update"))
             .arrangement(Arrangement::Stacked)
             .show(ui);
+        Button::command(CommandRef::new("help.support"))
+            .label("Support\nGradespace".to_string())
+            .icon(IconId::new("heart"))
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
         if crate::brand::COMMUNITY_CHAT {
             Button::command(CommandRef::new("ui.discord"))
                 .label(tl!("Community\nDiscord").to_string())

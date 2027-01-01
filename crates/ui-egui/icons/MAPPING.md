@@ -121,6 +121,7 @@ adapted; our own drawings on the same 256 grid). `kept` icons are drawn by hand 
 | `group` | `bounding-box` | Phosphor Icons (MIT), adapted |
 | `grow` | `text-t` with a up badge | Phosphor Icons (MIT), adapted |
 | `header` | drawn | Gradespace Ltd, original |
+| `heart` | `heart` | Phosphor Icons (MIT), adapted |
 | `help` | `question` | Phosphor Icons (MIT), adapted |
 | `hideInk` | `eye-slash` | Phosphor Icons (MIT), adapted |
 | `highlight` | `highlighter` over a fixed colour bar | Phosphor Icons (MIT), adapted |

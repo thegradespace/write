@@ -198,7 +198,9 @@ impl WordApp {
     /// Run a command for a script or an agent (control channel, MCP bridge): never asks first.
     /// UI-level commands (`ui.*`) are handled here, the rest by the engine.
     pub fn execute(&mut self, id: &str, params: Value) -> Result<Value, String> {
-        self.execute_command(id, params, false)
+        let result = self.execute_command(id, params, false);
+        crate::support::after(self, id, &result);
+        result
     }
 
     /// Resolving a comment saves the text typed in an open edit of its thread first and flushes
@@ -740,6 +742,10 @@ impl WordApp {
         Some(Ok(match id {
             "ui.checkForUpdates" | "help.checkForUpdates" => {
                 crate::updates_ui::check(self);
+                Value::Null
+            }
+            "help.support" => {
+                crate::support::open(self);
                 Value::Null
             }
             "ui.tab" => {

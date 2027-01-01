@@ -122,6 +122,7 @@ mod announce;
 mod app;
 mod services;
 mod state;
+pub mod support;
 
 #[cfg(test)]
 pub(crate) use app::works_without_document;
@@ -471,6 +472,8 @@ pub struct WordApp {
     pub(crate) ribbon_dropped: bool,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) updates_rt: updates_ui::Runtime,
+    /// The card that asks for a star or a tip.
+    pub(crate) support: support::State,
     /// The documents (by id) the missing-fonts download box has been considered for
     /// ([`font_download::tick`]), in every window.
     pub(crate) font_notice_seen: Vec<u64>,

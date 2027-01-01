@@ -129,6 +129,7 @@ static WORDCRAFT_ICONS_TABLE: &[(&str, &[u8])] = &[
     ("group", include_bytes!("../icons/group.svg")),
     ("grow", include_bytes!("../icons/grow.svg")),
     ("header", include_bytes!("../icons/header.svg")),
+    ("heart", include_bytes!("../icons/heart.svg")),
     ("help", include_bytes!("../icons/help.svg")),
     ("hideInk", include_bytes!("../icons/hideInk.svg")),
     ("highlight", include_bytes!("../icons/highlight.svg")),
