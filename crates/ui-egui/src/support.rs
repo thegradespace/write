@@ -111,17 +111,18 @@ pub(crate) fn show(app: &mut WordApp, ui: &mut Ui) {
     let mut open = true;
     let mut link = None;
     let mut done = false;
-    Dialog::new("Support Gradespace").modeless().first_place(at, Align2::RIGHT_BOTTOM).opened(Bind::bound(&mut open)).show(ui, |ui, _| {
-        Text::new("Enjoying Gradespace Write? It is free, and made by a small team. A star on GitHub or a tip helps us keep improving it.").show(ui);
+    Dialog::new(tl!("Support Gradespace")).modeless().first_place(at, Align2::RIGHT_BOTTOM).opened(Bind::bound(&mut open)).show(ui, |ui, _| {
+        Text::new(tl!("Enjoying Gradespace Write? It is free, and made by a small team. A star on GitHub or a tip helps us keep improving it."))
+            .show(ui);
         Row::new().show(ui, |ui, _| {
-            let star = Button::new("Star on GitHub").variant(craft::theme::Variant::PRIMARY).icon(crate::icons::spec("setDefault"));
+            let star = Button::new(tl!("Star on GitHub")).variant(craft::theme::Variant::PRIMARY).icon(crate::icons::spec("setDefault"));
             if star.show(ui).clicked() {
                 link = Some(crate::brand::SOURCE_URL);
             }
-            if Button::new("Leave a tip").icon(crate::icons::spec("heart")).show(ui).clicked() {
+            if Button::new(tl!("Leave a tip")).icon(crate::icons::spec("heart")).show(ui).clicked() {
                 link = Some(TIP_URL);
             }
-            if Button::new("No thanks").show(ui).clicked() {
+            if Button::new(tl!("No thanks")).show(ui).clicked() {
                 done = true;
             }
         });

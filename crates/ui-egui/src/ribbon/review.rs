@@ -247,7 +247,7 @@ pub(super) fn help(row: &mut RibbonRow<'_>, _app: &mut WordApp) {
             .arrangement(Arrangement::Stacked)
             .show(ui);
         Button::command(CommandRef::new("help.support"))
-            .label("Support\nGradespace".to_string())
+            .label(tl!("Support\nGradespace").to_string())
             .icon(IconId::new("heart"))
             .arrangement(Arrangement::Stacked)
             .show(ui);
