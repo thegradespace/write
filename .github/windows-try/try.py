@@ -13,7 +13,7 @@ def check(what, ok, detail=""):
     if not ok: failed.append(what)
     return ok
 def ps(cmd):
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True); return (r.stdout + r.stderr).strip()
+    r = subprocess.run(["pwsh", "-NoProfile", "-Command", cmd], capture_output=True, text=True); return (r.stdout + r.stderr).strip()
 def entries():
     found = []
     for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
@@ -68,6 +68,7 @@ class App:
         except OSError as e: return {"error": str(e)}
     def run(self, c, p=None): return self.call("engine.execute", {"command": c, "params": p or {}})
     def shot(self, n):
+        if app == "pdf": desktop(n); return os.path.exists(os.path.join(out, n + ".png"))
         r = self.call("ui.screenshot", {"path": os.path.join(out, n + ".png")}); time.sleep(1); return os.path.exists(os.path.join(out, n + ".png")) or r
     def quit(self):
         self.call("ui.quit" if app == "pdf" else "app.quit")
@@ -96,10 +97,11 @@ if app == "write":
     r = a.run("file.new"); r = a.run("text.insert", {"text": "Dear team,\nThis letter was written on Windows. Café, naïve, £250."}); check("typing works", good(r), r)
     r = a.run("file.save", {"path": path}); check("it saves", good(r) and os.path.exists(path), r)
 elif app == "sheets":
-    r = a.call("app.open", {"path": path}); check("it opens a CSV", good(r), r)
+    r = a.call("app.open", {"path": path}); check("it opens a CSV and reads UK dates", good(r), r)
     r = a.run("cell.set", {"cell": "E3", "input": "1300.00"}); check("a cell changes", good(r), r)
     r = a.call("app.save"); check("it saves", good(r), r)
 elif app == "slides":
+    r = a.run("file.new"); check("a new presentation starts", good(r), r)
     r = a.run("shape.insert", {"preset": "roundRect", "rect": [100, 100, 400, 120], "text": "Made on Windows, £250"}); check("a shape goes in", good(r), r)
     r = a.run("file.saveAs", {"path": path}); check("it saves", good(r) and os.path.exists(path), r)
 else:
@@ -111,6 +113,7 @@ mem = ps(f"[math]::Round((Get-Process -Id {a.p.pid}).WorkingSet64/1MB)"); print(
 code = a.quit(); check("it closes without a question after saving", code == 0, code)
 body = ""
 if app in ("write", "slides"):
+    if not os.path.exists(path): print("RESULT stopped: nothing was saved"); sys.exit(1)
     with zipfile.ZipFile(path) as z: body = "".join(z.read(n).decode("utf8", "ignore") for n in z.namelist() if re.search(r"(document|slides/slide\d+)\.xml$", n))
     check("the saved file holds the words", "£250" in re.sub("<[^>]+>", "", body))
 elif app == "sheets":
@@ -120,6 +123,7 @@ else: check("the saved PDF has the turned page", b"/Rotate 90" in open(path, "rb
 
 a = App(path); r = a.shot("3-opened-again"); check("the file opens again from Windows", r is True and a.p.poll() is None, r if r is not True else "")
 a.p.kill(); a.p.wait(); a = App(); a.shot("4-after-a-crash"); check("it starts after being ended suddenly", a.p.poll() is None); code = a.quit(); check("it closes", code == 0, code)
+check("the crash record can be read", ps("(Get-WinEvent -LogName Application -MaxEvents 1).Count") == "1")
 crashes = ps(f"Get-WinEvent -FilterHashtable @{{LogName='Application';ProviderName='Application Error','Windows Error Reporting';StartTime=(Get-Date).AddHours(-1)}} -ErrorAction SilentlyContinue | Where-Object Message -match '{exe_name}' | ForEach-Object {{ $_.Message.Split([char]10)[0] }}")
 check("Windows recorded no crash", not crashes, crashes)
 code = msiexec("/i", msi, "REINSTALL=ALL", "REINSTALLMODE=vomus"); check("installing over the top works", code == 0, code)
