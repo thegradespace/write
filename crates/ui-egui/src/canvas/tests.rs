@@ -3537,7 +3537,8 @@ fn the_caret_blinks_only_while_the_window_is_active() {
 }
 
 /// #8451: when the caret does not animate (software drawing under System, or the caret animation
-/// option off), a blink change schedules only the 530 ms blink timer, never 16 ms fade frames.
+/// option off), a blink change schedules only the 530 ms blink timer, never 16 ms fade frames. When the processor
+/// draws and animations follow the system, the caret is steady and asks for no frames at all.
 #[test]
 fn non_animating_caret_does_not_request_fade_frames_on_blink() {
     use std::time::Duration;
@@ -3586,7 +3587,7 @@ fn non_animating_caret_does_not_request_fade_frames_on_blink() {
     h.state_mut().set_software_drawing(true);
     settle(&mut h);
     let delay = delay_during_blink_fade(&mut h);
-    assert!(delay > fade_frame && delay <= blink, "software drawing under System skips 16 ms fade frames and waits for the 530 ms blink: {delay:?}");
+    assert!(delay > blink, "software drawing under System keeps the caret steady and asks for no blink frame: {delay:?}");
 
     h.state_mut().ui.animations = crate::theme::Animations::On;
     settle(&mut h);

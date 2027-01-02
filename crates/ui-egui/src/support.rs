@@ -81,6 +81,9 @@ pub(crate) fn after(app: &mut WordApp, id: &str, result: &Result<Value, String>)
     if !wrote_file(id, result) {
         return;
     }
+    if id.starts_with("file.save") {
+        app.recent_share.saved();
+    }
     let Some(record) = &app.support.record else { return };
     let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs() / 86_400);
     if ask_on(record, day) {
@@ -96,6 +99,7 @@ pub(crate) fn open(app: &mut WordApp) {
 impl WordApp {
     /// Where the suite's record is; the desktop app sets it, so only it ever asks.
     pub fn set_support_record(&mut self, record: PathBuf) {
+        self.recent_share.beside(&record);
         self.support.record = Some(record);
     }
 }

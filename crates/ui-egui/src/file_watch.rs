@@ -120,6 +120,8 @@ pub(crate) fn tick(app: &mut WordApp, ctx: &egui::Context) {
         crate::announce::say(app, title.map_or_else(|| text.clone(), |title| format!("{title} {text}")));
     }
     if let Some(wait) = app.session.file_guard_wait() {
+        // Waking redraws every window, which is dear when the processor does the drawing.
+        let wait = if app.software_drawing { wait.max(std::time::Duration::from_secs(5)) } else { wait };
         ctx.request_repaint_after(wait);
     }
 }

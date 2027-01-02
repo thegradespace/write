@@ -119,6 +119,7 @@ impl WordApp {
             print_gen: 0,
             updates_rt: updates_ui::Runtime::default(),
             support: crate::support::State::default(),
+            recent_share: Default::default(),
             font_notice_seen: Vec::new(),
             font_notices: false,
             packs_rt: Default::default(),
@@ -253,6 +254,12 @@ impl WordApp {
     /// fading or gliding, and nothing fades, slides or spins. On in File › Options still animates.
     pub fn set_software_drawing(&mut self, on: bool) {
         self.software_drawing = on;
+    }
+
+    /// Whether the caret stays on instead of blinking: the processor draws every frame, and
+    /// animations follow the system.
+    pub(crate) fn caret_steady(&self) -> bool {
+        self.software_drawing && self.ui.animations != crate::theme::Animations::On
     }
 
     /// What this frame's mode and motion choices resolve to: the system's answer replaces `System`.

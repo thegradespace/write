@@ -154,6 +154,7 @@ impl App {
 
     /// Everything that must happen before the process ends, whichever way the window closes.
     fn finish(&mut self) {
+        self.app.share_recent();
         // Jobs being sent finish first, so the spooler has them before the process exits.
         self.spool.shutdown();
         self.app.session.finish_recovery();

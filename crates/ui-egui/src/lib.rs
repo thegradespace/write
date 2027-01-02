@@ -120,6 +120,7 @@ pub use file_dialogs::open_filters;
 pub mod agents;
 mod announce;
 mod app;
+mod recent_share;
 mod services;
 mod state;
 pub mod support;
@@ -474,6 +475,8 @@ pub struct WordApp {
     pub(crate) updates_rt: updates_ui::Runtime,
     /// The card that asks for a star or a tip.
     pub(crate) support: support::State,
+    /// The list of files this app used, for Gradespace Suite.
+    pub(crate) recent_share: recent_share::State,
     /// The documents (by id) the missing-fonts download box has been considered for
     /// ([`font_download::tick`]), in every window.
     pub(crate) font_notice_seen: Vec<u64>,
