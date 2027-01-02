@@ -1,0 +1,46 @@
+name: Gradespace Windows try
+
+# Installs a signed installer made by "Gradespace installers" on a throwaway Windows machine and uses the app.
+# It holds no secret, signs nothing and publishes nothing. Runs only on this branch.
+on:
+  push:
+    branches: [windows-try]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  try:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gradespace-write-windows-x64-signed
+          run-id: 53126074409
+          github-token: ${{ github.token }}
+          path: installer
+      - name: Use a UK region, like the people who will use it
+        run: |
+          Set-Culture en-GB
+          Set-WinHomeLocation -GeoId 242
+      - name: Install, use and uninstall
+        run: python -I -X utf8 .github/windows-try/try.py write installer "$env:GITHUB_WORKSPACE\out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-try-${{ matrix.os }}
+          path: out
+          retention-days: 3
